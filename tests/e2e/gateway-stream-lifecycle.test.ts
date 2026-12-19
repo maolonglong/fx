@@ -2904,7 +2904,7 @@ describe("gateway stream lifecycle", () => {
     const root = createFixtureRoot("skill-symlink-authorities");
     const tracePath = join(root.root, "trace.log");
     const externalStore = join(root.root, "external-store");
-    const skillsRoot = join(root.home, ".agents", "skills");
+    const skillsRoot = join(root.workspace, ".agents", "skills");
     mkdirSync(join(externalStore, "external-skill"), { recursive: true });
     mkdirSync(skillsRoot, { recursive: true });
     writeFileSync(
@@ -2965,6 +2965,14 @@ describe("gateway stream lifecycle", () => {
       expect(rejected.result.stdout + rejected.result.stderr).toContain(
         "authorize its external location",
       );
+
+      const globalRoot = join(root.home, ".agents", "skills");
+      mkdirSync(globalRoot, { recursive: true });
+      renameSync(join(skillsRoot, "external-skill"), join(globalRoot, "external-skill"));
+      const global = await ask({});
+      expect(global.result.code).toBe(0);
+      expect(global.prompt).toContain("EXTERNAL_SKILL_SENTINEL");
+      expect(global.prompt).toContain('<skill_content name="external-skill"');
     } finally {
       rmSync(root.root, { recursive: true, force: true });
     }

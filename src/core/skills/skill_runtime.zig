@@ -713,20 +713,17 @@ fn candidateDirectoryDigest(
         hash.update(entry.name);
         hash.update(if (entry.linked) "\x01" else "\x00");
         const stat = if (entry.linked) linked: {
-            const read_authority = root.read_authority orelse continue;
+            if (root.read_authority == null) continue;
             const candidate_path = try std.Io.Dir.path.join(alloc, &.{ root.path, entry.name });
             defer alloc.free(candidate_path);
-            var candidate_dir = openContainedDir(
-                alloc,
-                candidate_path,
-                read_authority,
-                .{},
-            ) catch {
+            var candidate = openLinkedCandidate(alloc, root, candidate_path) catch |err| {
+                if (err == error.OutOfMemory) return error.OutOfMemory;
                 hash.update("unavailable");
                 continue;
             };
-            defer candidate_dir.close(io_mod.getIo());
-            break :linked candidate_dir.stat(io_mod.getIo()) catch {
+            defer candidate.dir.close(io_mod.getIo());
+            defer if (candidate.target) |target| alloc.free(target);
+            break :linked candidate.dir.stat(io_mod.getIo()) catch {
                 hash.update("unavailable");
                 continue;
             };
@@ -1106,6 +1103,18 @@ fn openPrimarySkillFileWithOptions(
     }
 }
 
+/// The caller closes dir and frees target when present. Only a direct link
+/// in ~/.agents/skills grants its resolved directory as the skill's boundary.
+fn openLinkedCandidate(alloc: Allocator, root: SkillRoot, path: []const u8) !struct { dir: std.Io.Dir, target: ?[]u8 } {
+    const authority = root.read_authority orelse return error.PathOutsideReadAuthority;
+    if (root.source != .global_agents) {
+        return .{ .dir = try openContainedDir(alloc, path, authority, .{}), .target = null };
+    }
+    const target = try io_mod.realpathAlloc(alloc, path);
+    errdefer alloc.free(target);
+    return .{ .dir = try io_mod.openDirAbsoluteNoFollow(target, .{}), .target = target };
+}
+
 fn appendSkillCandidate(
     alloc: Allocator,
     skills: *std.ArrayList(Skill),
@@ -1119,16 +1128,20 @@ fn appendSkillCandidate(
     const candidate_path = try std.Io.Dir.path.join(alloc, &.{ root.path, entry_name });
     defer alloc.free(candidate_path);
 
+    var linked_target: ?[]u8 = null;
+    defer if (linked_target) |target| alloc.free(target);
     var candidate_dir = if (linked) linked_candidate: {
-        const read_authority = root.read_authority orelse {
+        if (root.read_authority == null) {
             if (diagnostics) |items| try appendSkillDiagnostic(alloc, items, candidate_path, root.source, .candidate, .link_not_followed);
             return;
-        };
-        break :linked_candidate openContainedDir(alloc, candidate_path, read_authority, .{}) catch |err| {
+        }
+        const opened = openLinkedCandidate(alloc, root, candidate_path) catch |err| {
             if (err == error.OutOfMemory) return error.OutOfMemory;
             if (diagnostics) |items| try appendSkillDiagnostic(alloc, items, candidate_path, root.source, .candidate, .linked_candidate_unavailable);
             return;
         };
+        linked_target = opened.target;
+        break :linked_candidate opened.dir;
     } else root_dir.openDir(io_mod.getIo(), entry_name, .{ .follow_symlinks = false }) catch |err| {
         if (err == error.FileNotFound) return;
         if (err == error.OutOfMemory) return error.OutOfMemory;
@@ -1137,7 +1150,8 @@ fn appendSkillCandidate(
     };
     defer candidate_dir.close(io_mod.getIo());
 
-    var file = switch (try openPrimarySkillFile(alloc, &candidate_dir, root.read_authority)) {
+    const candidate_authority = linked_target orelse root.read_authority;
+    var file = switch (try openPrimarySkillFile(alloc, &candidate_dir, candidate_authority)) {
         .opened => |opened| opened,
         .missing => return,
         .rejected => {
@@ -1190,7 +1204,7 @@ fn appendSkillCandidate(
     candidate.metadata.write_description(description);
     const path = try alloc.dupe(u8, candidate_path);
     errdefer alloc.free(path);
-    const read_authority = if (root.read_authority) |authority|
+    const read_authority = if (candidate_authority) |authority|
         try alloc.dupe(u8, authority)
     else
         null;
@@ -8088,6 +8102,35 @@ test "loadVisibleSkills discovers a linked candidate through configured symlink 
         try std.testing.expectEqual(@as(usize, 0), discovery.skills.len);
         try std.testing.expectEqual(SkillDiagnosticCause.linked_candidate_unavailable, discovery.diagnostics[0].cause);
     }
+}
+
+test "loadVisibleSkills confines a global agents directory link to its resolved target" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const env = try TestEnviron.install(alloc);
+    defer env.deinit();
+
+    try writeTempFile(&tmp, "app/tool/SKILL.md", "---\nname: tool\ndescription: bundled skill\n---\n\nBody\n");
+    try createTempSymlinkOrSkip(&tmp, "../../../app/tool", "home/.agents/skills/tool");
+    try createTempSymlinkOrSkip(&tmp, "../../../app/escape", "home/.agents/skills/escape");
+    try createTempSymlinkOrSkip(&tmp, "../other.md", "app/escape/SKILL.md");
+    try writeTempFile(&tmp, "app/other.md", "---\nname: escape\ndescription: sibling\n---\n\nOutside\n");
+    try tmp.dir.createDirPath(std.testing.io, "home/.fx/skills");
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "home");
+    defer alloc.free(home);
+    const managed = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "home/.fx/skills");
+    defer alloc.free(managed);
+    const target = try io_mod.dirRealpathAlloc(alloc, tmp.dir, "app/tool");
+    defer alloc.free(target);
+
+    var discovery = try loadVisibleSkills(alloc, null, home, managed, test_root_policy);
+    defer discovery.deinit(alloc);
+    try std.testing.expectEqual(1, discovery.skills.len);
+    try std.testing.expectEqualStrings("tool", discovery.skills[0].name);
+    try std.testing.expectEqualStrings(target, discovery.skills[0].read_authority.?);
+    try std.testing.expectEqual(1, discovery.diagnostics.len);
+    try std.testing.expectEqual(SkillDiagnosticCause.unreadable, discovery.diagnostics[0].cause);
 }
 
 test "loadVisibleSkills still rejects external symlinks without an authority" {
