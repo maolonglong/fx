@@ -2,8 +2,10 @@
 //! Run with: `zig build test-fx -Dtest-filter='fork invariant' --summary all`
 
 const std = @import("std");
+const auto_compact_percent = @import("core/config/auto_compact_percent.zig");
 const build_options = @import("build_options");
 const builtin_tools = @import("builtins/tools.zig");
+const compactor_window = @import("core/compactor/window.zig");
 const credentials = @import("core/auth/credentials.zig");
 const provider_picker_catalog = @import("core/auth/provider_picker_catalog.zig");
 const runtime_profile = @import("core/hosts/runtime_profile.zig");
@@ -91,4 +93,22 @@ test "fork invariant: unconfigured Google plan login stays hidden and missing au
     );
     try std.testing.expect(std.mem.find(u8, credentials.missing_credential_message, "~/.fx/settings.json") != null);
     try std.testing.expect(std.mem.find(u8, credentials.missing_interactive_credential_message, "~/.fx/settings.json") != null);
+}
+
+test "fork invariant: automatic compaction defaults to 90% of full context window" {
+    try std.testing.expectEqual(@as(u8, 90), auto_compact_percent.default_percent);
+    try std.testing.expectEqual(@as(u8, 90), auto_compact_percent.max_percent);
+    try std.testing.expectEqualStrings("a whole number from 10 to 90", auto_compact_percent.rule);
+
+    var size = compactor_window.Size.of(
+        .{ .context_window = 272_000, .max_output_tokens = 128_000 },
+        auto_compact_percent.default_percent,
+    );
+    try std.testing.expectEqual(@as(?usize, 272_000), size.usable_tokens);
+    try std.testing.expectEqual(@as(?usize, 244_800), size.compact_at_tokens);
+    size.fixed_tokens = 6_000;
+    size.request_tokens = 244_799;
+    try std.testing.expect(!size.due());
+    size.request_tokens = 244_800;
+    try std.testing.expect(size.due());
 }
