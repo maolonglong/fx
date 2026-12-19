@@ -56,7 +56,7 @@ pub const replaced = [_][]const u8{ "capability_search", "mcp_select_tool", "ski
 
 /// Built-in tools fx lists in the menu and runs through toolbox instead of
 /// sending them, unless settings say otherwise.
-pub const default_behind = if (@import("../config/experiment_build.zig").included) [_][]const u8{ "install_skill", "monitor" } else [_][]const u8{"install_skill"};
+pub const default_behind = if (@import("../config/experiment_build.zig").included) [_][]const u8{"monitor"} else [_][]const u8{};
 
 /// What a search that names no server looks through, as its row says it.
 pub const all_searched = "skills and tools";
@@ -567,7 +567,7 @@ test "an open or search is decided as the tool it replaced" {
         .{ .arguments = "{\"search\":\"issues\",\"server\":\"linear\"}", .permission = "capability_search", .target = "*" },
         // A built-in tool's definition, a run, and arguments that don't
         // parse are decided as toolbox itself or as the call a run carries.
-        .{ .arguments = "{\"open\":\"install_skill\"}", .permission = null },
+        .{ .arguments = "{\"open\":\"read_file\"}", .permission = null },
         .{ .arguments = "{\"run\":\"read_file\",\"arguments\":{}}", .permission = null },
         .{ .arguments = "not json", .permission = null },
     };
@@ -598,11 +598,11 @@ test "a toolbox run of a built-in tool shows as a direct call of it, and any oth
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const registry = @import("../../builtins/tools.zig").registry;
-    const run: core_types.ToolCall = .{ .id = "call_box", .name = tool_name, .arguments_json = "{\"run\":\"web_fetch\",\"arguments\":{\"url\":\"https://example.com/page\"}}" };
+    const run: core_types.ToolCall = .{ .id = "call_box", .name = tool_name, .arguments_json = "{\"run\":\"glob_files\",\"arguments\":{\"pattern\":\"*.md\"}}" };
     const shown = (try shownBuiltinRun(arena, registry, run)).?;
     try std.testing.expectEqualStrings("call_box", shown.id);
-    try std.testing.expectEqualStrings("web_fetch", shown.name);
-    try std.testing.expectEqualStrings("{\"url\":\"https://example.com/page\"}", shown.arguments_json);
+    try std.testing.expectEqualStrings("glob_files", shown.name);
+    try std.testing.expectEqualStrings("{\"pattern\":\"*.md\"}", shown.arguments_json);
     try std.testing.expectEqualStrings(tool_name, shown.carried_by.?);
     // Arguments written as JSON text show as their object, as fx runs them.
     const text = (try shownBuiltinRun(arena, registry, .{ .id = "t", .name = tool_name, .arguments_json = "{\"run\":\"read_file\",\"arguments\":\"{\\\"path\\\":\\\"notes.txt\\\"}\"}" })).?;
