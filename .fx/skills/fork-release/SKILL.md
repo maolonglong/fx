@@ -59,11 +59,15 @@ Follow Forgejo soft-fork numbering: **`X.Y.Z-N`** where `X.Y.Z` matches `src/ver
    ```
    Extract the host platform binary from the downloaded archive, confirm `./fx --version` prints `${VERSION}`, and verify `fx upgrade --channel stable --json` reports `up_to_date` without downloading an archive.
 
-## Cloudflare Worker notes
+## Cloudflare Worker (`fx-releases`)
 
-- **Zone**: `chensl.me`, **Worker**: `fx-releases`, **Custom Domain**: `https://fx.chensl.me` (resolve account ID dynamically via Cloudflare `whoami` / account lookup when managing the Worker; do not hardcode account IDs in this repository).
-- Zero-storage design: streams immutable stable releases from `https://github.com/maolonglong/fx/releases/download/...` with edge caching (`latest.txt`: 180s, versioned archives: 86400s) and serves `/install.sh` (atomic same-directory overwrite into `~/.local/bin/fx`).
-- Strict allowlist regexes: `VERSION_RE = /^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[1-9][0-9]*)?$/` and `ASSET_RE = /^fx-(macos|linux)-(aarch64|x86_64)\.tar\.gz(\.sha256)?$/`.
+- **Source of truth**: `.fx/skills/fork-release/assets/worker.mjs` (keep in sync with the deployed `fx-releases` Worker on zone `chensl.me`, custom domain `https://fx.chensl.me`). Resolve the Cloudflare account ID dynamically via `whoami` / account lookup when deploying; never hardcode account IDs in this repository.
+- **Design invariants**:
+  - Zero-storage proxy over immutable GitHub Releases (`maolonglong/fx`) plus `/install.sh` (atomic same-directory overwrite into `~/.local/bin/fx`).
+  - `/latest.txt` resolves `HEAD https://github.com/maolonglong/fx/releases/latest` (`redirect: "manual"`, `cf: { cacheTtl: 0 }`) instead of `api.github.com` to avoid the 60 req/hr unauthenticated REST API rate limit on shared Cloudflare egress IPs, caching only the final 200 text in `caches.default` (180s TTL).
+  - `/<version>/<asset>` resolves the GitHub 302 redirect with `cf: { cacheTtl: 0 }` so short-lived (~1h) signed storage SAS URLs and pre-release 404s are never cached by Cloudflare's `.gz` subrequest cache; only final 200 payloads are cached in `caches.default` (86400s TTL).
+  - Strict allowlist regexes: `VERSION_RE = /^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[1-9][0-9]*)?$/` and `ASSET_RE = /^fx-(macos|linux)-(aarch64|x86_64)\.tar\.gz(\.sha256)?$/`.
+- **Deploying Worker changes**: upload `.fx/skills/fork-release/assets/worker.mjs` as ES module `index.mjs` (`compatibility_date: "2026-01-01"`) to `PUT /accounts/<account_id>/workers/scripts/fx-releases`, then verify `/`, `/install.sh` (`sh -n`), `/latest.txt`, and both an older and the latest release archive download with HTTP 200.
 
 ## Completion criteria
 
