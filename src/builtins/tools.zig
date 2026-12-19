@@ -821,13 +821,13 @@ pub const all = [_]tool_dispatch.Tool{
     read_file,
     write_file,
     edit_file,
-    nameOnlyNamed("web_fetch"),
-    nameOnlyNamed("web_search"),
+    disabledTool(web_fetch),
+    disabledTool(web_search),
     shell,
     // A browser has no process to watch: its shell is a host bridge.
     // Native stable builds exclude the monitor tool, schema, and handlers.
     if (host_target.is_wasm or !experiment_build.included) nameOnlyNamed("monitor") else monitor,
-    nameOnlyNamed("install_skill"),
+    disabledTool(install_skill),
     subagent,
     ask_user_question,
     vision,
@@ -857,6 +857,27 @@ fn nameOnlyNamed(name: []const u8) tool_dispatch.Tool {
         .description = "",
         .model_schema = .{ .name = name, .description = "" },
         .model_visible = false,
+        .decode = unavailableDecode,
+        .call = unavailableCall,
+        .reads_only_fn = unavailableReadsOnly,
+        .irreversible_fn = unavailableIrreversible,
+    };
+}
+
+// A fork-disabled built-in tool stays invisible and non-executable, but keeps
+// its presentation metadata so historical sessions still render and redact it.
+fn disabledTool(comptime tool: tool_dispatch.Tool) tool_dispatch.Tool {
+    return .{
+        .name = tool.name,
+        .description = "",
+        .model_schema = .{ .name = tool.name, .description = "" },
+        .model_visible = false,
+        .activity_kind = tool.activity_kind,
+        .action_label = tool.action_label,
+        .completed_action_label = tool.completed_action_label,
+        .label_arg_kind = tool.label_arg_kind,
+        .label_arg_default = tool.label_arg_default,
+        .presentation_fn = tool.presentation_fn,
         .decode = unavailableDecode,
         .call = unavailableCall,
         .reads_only_fn = unavailableReadsOnly,
@@ -1000,12 +1021,13 @@ test "built-in model-facing tool contract stays byte exact" {
     hasher.update(process_only_json);
 
     const actual_hex = std.fmt.bytesToHex(hasher.finalResult(), .lower);
-    if (!builtin.target.os.tag.isDarwin()) {
-        try std.testing.expectEqualStrings(
+    try std.testing.expectEqualStrings(
+        if (builtin.target.os.tag.isDarwin())
+            "e14cbb16610c26fd4fd6cc0f80fcfaa95ac8324eaae086eb30b4172a3e915940"
+        else
             "2f16f0ceaedba6a5f1b359e1cacf9b556a119d658ff69c1e222c59f5cc10c665",
-            &actual_hex,
-        );
-    }
+        &actual_hex,
+    );
 }
 
 test "shell runner variants add exactly the runner property to their off variant" {

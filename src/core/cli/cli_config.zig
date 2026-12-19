@@ -1219,10 +1219,15 @@ test "config set experimental.intercom saves a boolean for on, off, true, or fal
 
 test "tool_placement set saves the word it was given, new or older, and get shows the new word" {
     var problem: WriteProblem = .none;
-    const on_demand = try changeForTest(&.{ "set", "tool_placement.web_search", "On_Demand" }, &problem);
+    const on_demand = try changeForTest(&.{ "set", "tool_placement.grep_files", "On_Demand" }, &problem);
     try std.testing.expectEqualStrings("on_demand", on_demand.patch.tool_placement.?.placement);
     try std.testing.expectEqualStrings("on_demand", on_demand.value.?.string);
-    try std.testing.expectEqual(@as(usize, 0), olderWordOf("tool_placement.web_search", "On_Demand").count());
+    try std.testing.expectEqual(@as(usize, 0), olderWordOf("tool_placement.grep_files", "On_Demand").count());
+    // Disabled fork tools cannot be placed via fx config set.
+    for ([_][:0]const u8{ "tool_placement.web_search", "tool_placement.web_fetch", "tool_placement.install_skill" }) |key| {
+        problem = .none;
+        try std.testing.expectError(error.RefusedConfigSetting, changeForTest(&.{ "set", key, "on_demand" }, &problem));
+    }
     // An older word stays an older word in the file, so an older fx still
     // reads it, and it is spelled in lower case.
     const older = try changeForTest(&.{ "set", "tool_placement.shell", "Direct" }, &problem);
@@ -1236,9 +1241,9 @@ test "tool_placement set saves the word it was given, new or older, and get show
     defer arena_state.deinit();
     var state = startup_state.StartupState{ .agent_step_limit = 25 };
     // A file's older word reads as the new one, as the run uses it.
-    state.tool_placement.set(.web_search, config_runtime.tool_placement.read("toolbox").?.placement);
+    state.tool_placement.set(.grep_files, config_runtime.tool_placement.read("toolbox").?.placement);
     for ([_]struct { key: []const u8, shown: []const u8 }{
-        .{ .key = "tool_placement.web_search", .shown = "on_demand" },
+        .{ .key = "tool_placement.grep_files", .shown = "on_demand" },
         .{ .key = "tool_placement.monitor", .shown = "on_demand" },
         .{ .key = "tool_placement.shell", .shown = "always" },
     }) |case| switch (try effectiveValue(arena_state.allocator(), &state, .gateway, case.key)) {

@@ -492,6 +492,7 @@ pub fn validateToolCallTexts(ctx: Context, arena: Allocator, call: ToolCall) !to
 
     var display_output: ?[]u8 = null;
     var dispatch_ctx = typedDispatchContext(ctx, arena);
+    dispatch_ctx.tool_call_name = call.name;
     dispatch_ctx.captured_command_host = spec.captured_command_host;
     dispatch_ctx.display_output_sink = &display_output;
     return switch (try tool_dispatch.validateRegisteredToolCall(dispatch_ctx, ctx.tool_registry, call)) {

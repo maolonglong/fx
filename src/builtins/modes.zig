@@ -48,10 +48,31 @@ test "built-in modes register the CLI permission modes in ACP order" {
 }
 
 test "built-in mode projections carry included custom provider guidance" {
+    const fixture_tools = [_]builtin_tools.ToolSpec{
+        builtin_tools.read_file,
+        builtin_tools.web_search,
+    };
+    const fixture_order = [_][]const u8{ "read_file", "web_search" };
+    const fixture_read_only = [_][]const u8{ "read_file", "web_search" };
+    const fixture_set = tool_set_contract.ToolSet{
+        .registry = .{ .tools = fixture_tools[0..] },
+        .order = fixture_order[0..],
+        .read_only_tool_names = fixture_read_only[0..],
+    };
+
     inline for (&.{ "auto", "ask", "full-access" }) |mode_id| {
-        var projection = try registry.buildModelToolProjection(
+        var prod = try registry.buildModelToolProjection(
             std.testing.allocator,
             builtin_tools.advertisement_set,
+            mode_id,
+            .{},
+        );
+        defer prod.deinit(std.testing.allocator);
+        try std.testing.expect(!tool_projection.containsName(prod.advertised_names, "web_search"));
+
+        var projection = try registry.buildModelToolProjection(
+            std.testing.allocator,
+            fixture_set,
             mode_id,
             .{},
         );

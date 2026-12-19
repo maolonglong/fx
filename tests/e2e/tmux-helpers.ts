@@ -49,7 +49,7 @@ export function expectedBuild() {
     cli: revision ? `${label} (dev)` : label,
     banner: revision ? `${label} [dev]` : label,
     upgrade: revision ? `dev ${revision} (v${version}) (changes)` : `v${version} (notes)`,
-    notes: revision ? `https://github.com/vercel-labs/fx/commit/${revision}` : `https://fx.sh/changelog#v${version}`,
+    notes: revision ? `https://github.com/maolonglong/fx/commit/${revision}` : `https://github.com/maolonglong/fx/releases/tag/v${version}`,
     linkLabel: revision ? "changes" : "notes",
   };
 }

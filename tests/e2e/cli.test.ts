@@ -5935,22 +5935,24 @@ describe("cli: status", () => {
         expect(help.stdout).not.toContain("toolbox");
 
         const defaults = await runFx(["config", "get", "tool_placement.install_skill"], { cwd, env });
-        expect([defaults.code, defaults.stdout, defaults.stderr]).toEqual([0, "on_demand\n", ""]);
+        expect([defaults.code, defaults.stdout, defaults.stderr]).toEqual([1, "", ""]);
         const monitorDefault = await runFx(["config", "get", "tool_placement.monitor"], { cwd, env });
         expect([monitorDefault.code, monitorDefault.stdout]).toEqual(buildChannel === "dev" ? [0, "on_demand\n"] : [1, ""]);
         const shellDefault = await runFx(["config", "get", "tool_placement.shell"], { cwd, env });
         expect([shellDefault.code, shellDefault.stdout]).toEqual([0, "always\n"]);
-        const set = await runFx(["config", "set", "tool_placement.web_search", "On_Demand"], { cwd, env });
-        expect([set.code, set.stdout, set.stderr]).toEqual([0, "tool_placement.web_search set to on_demand in ~/.fx/settings.json.\n", ""]);
-        const always = await runFx(["config", "set", "tool_placement.install_skill", "always", "--json"], { cwd, env });
+        const disabledSet = await runFx(["config", "set", "tool_placement.web_search", "On_Demand"], { cwd, env });
+        expect(disabledSet.code).toBe(2);
+        const set = await runFx(["config", "set", "tool_placement.grep_files", "On_Demand"], { cwd, env });
+        expect([set.code, set.stdout, set.stderr]).toEqual([0, "tool_placement.grep_files set to on_demand in ~/.fx/settings.json.\n", ""]);
+        const always = await runFx(["config", "set", "tool_placement.glob_files", "always", "--json"], { cwd, env });
         expect([always.code, always.stderr]).toEqual([0, ""]);
-        expect(JSON.parse(always.stdout)).toMatchObject({ key: "tool_placement.install_skill", value: "always", changed: true });
-        expect(settings()).toEqual({ tool_placement: { web_search: "on_demand", install_skill: "always" } });
-        const origin = await runFx(["config", "get", "tool_placement.web_search", "--show-origin"], { cwd, env });
+        expect(JSON.parse(always.stdout)).toMatchObject({ key: "tool_placement.glob_files", value: "always", changed: true });
+        expect(settings()).toEqual({ tool_placement: { grep_files: "on_demand", glob_files: "always" } });
+        const origin = await runFx(["config", "get", "tool_placement.grep_files", "--show-origin"], { cwd, env });
         expect(origin.stdout).toBe("file:~/.fx/settings.json\ton_demand\n");
-        const unset = await runFx(["config", "unset", "tool_placement.web_search"], { cwd, env });
-        expect([unset.code, unset.stdout]).toEqual([0, "tool_placement.web_search removed from ~/.fx/settings.json.\n"]);
-        expect(settings()).toEqual({ tool_placement: { install_skill: "always" } });
+        const unset = await runFx(["config", "unset", "tool_placement.grep_files"], { cwd, env });
+        expect([unset.code, unset.stdout]).toEqual([0, "tool_placement.grep_files removed from ~/.fx/settings.json.\n"]);
+        expect(settings()).toEqual({ tool_placement: { glob_files: "always" } });
 
         // vision stays where fx puts it, and a placement is always or on_demand.
         const fixed = await runFx(["config", "set", "tool_placement.vision", "on_demand"], { cwd, env });
@@ -5958,9 +5960,9 @@ describe("cli: status", () => {
         expect(fixed.stderr).toContain("set tool_placement.<tool> to always or on_demand, for one of glob_files,");
         const value = await runFx(["config", "set", "tool_placement.shell", "hidden"], { cwd, env });
         expect([value.code, value.stderr]).toEqual([2, "fx config: invalid value for tool_placement.shell: hidden (use always or on_demand)\n"]);
-        expect(settings()).toEqual({ tool_placement: { install_skill: "always" } });
+        expect(settings()).toEqual({ tool_placement: { glob_files: "always" } });
 
-        const flag = await runFx(["--tool-placement", "web_search=on_demand", "--tool-placement=shell=always", "help"], { cwd, env });
+        const flag = await runFx(["--tool-placement", "grep_files=on_demand", "--tool-placement=shell=always", "help"], { cwd, env });
         expect([flag.code, flag.stderr]).toEqual([0, ""]);
         const badTool = await runFx(["--tool-placement", "vision=on_demand", "help"], { cwd, env });
         expect(badTool.code).toBe(2);
@@ -5994,26 +5996,26 @@ describe("cli: status", () => {
         // refuses the new words and with them the whole file, still reads it.
         // It warns with the new word, and leaves the other entries alone.
         writeFileSync(settingsPath, JSON.stringify({ theme: "light", tool_placement: { monitor: "always" } }), { mode: 0o600 });
-        const set = await runFx(["config", "set", "tool_placement.web_search", "Toolbox"], { cwd, env });
+        const set = await runFx(["config", "set", "tool_placement.grep_files", "Toolbox"], { cwd, env });
         expect([set.code, set.stdout, set.stderr]).toEqual([
           0,
-          "tool_placement.web_search set to toolbox in ~/.fx/settings.json.\n",
+          "tool_placement.grep_files set to toolbox in ~/.fx/settings.json.\n",
           "fx config: toolbox is now on_demand; fx 0.0.24 stops taking the older word\n",
         ]);
-        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", web_search: "toolbox" } });
+        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", grep_files: "toolbox" } });
         const json = await runFx(["config", "set", "tool_placement.shell", "direct", "--json"], { cwd, env });
         expect(JSON.parse(json.stdout)).toMatchObject({ key: "tool_placement.shell", value: "direct", changed: true });
         expect(json.stderr).toBe("fx config: direct is now always; fx 0.0.24 stops taking the older word\n");
-        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", web_search: "toolbox", shell: "direct" } });
+        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", grep_files: "toolbox", shell: "direct" } });
         // A new word is saved as the new word, with no warning.
-        const current = await runFx(["config", "set", "tool_placement.web_search", "on_demand"], { cwd, env });
-        expect([current.code, current.stdout, current.stderr]).toEqual([0, "tool_placement.web_search set to on_demand in ~/.fx/settings.json.\n", ""]);
-        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", web_search: "on_demand", shell: "direct" } });
+        const current = await runFx(["config", "set", "tool_placement.grep_files", "on_demand"], { cwd, env });
+        expect([current.code, current.stdout, current.stderr]).toEqual([0, "tool_placement.grep_files set to on_demand in ~/.fx/settings.json.\n", ""]);
+        expect(settings()).toEqual({ theme: "light", tool_placement: { monitor: "always", grep_files: "on_demand", shell: "direct" } });
         const shown = await runFx(["config", "get", "tool_placement.shell"], { cwd, env });
         expect(shown.stdout).toBe("always\n");
 
         // --tool-placement takes them with one warning for the whole run.
-        const flags = await runFx(["--tool-placement", "shell=direct", "--tool-placement", "web_fetch=toolbox", "--tool-placement", "glob_files=TOOLBOX", "help"], { cwd, env });
+        const flags = await runFx(["--tool-placement", "shell=direct", "--tool-placement", "grep_files=toolbox", "--tool-placement", "glob_files=TOOLBOX", "help"], { cwd, env });
         expect([flags.code, flags.stderr]).toEqual([
           0,
           "fx: --tool-placement: toolbox is now on_demand, and direct is now always; fx 0.0.24 stops taking the older words\n",
@@ -6021,19 +6023,19 @@ describe("cli: status", () => {
 
         // A settings file keeps its older words: each reads as the new word,
         // with one note a run, and fx never rewrites them on its own.
-        const older = { theme: "light", tool_placement: { web_search: "toolbox", shell: "direct" } };
+        const older = { theme: "light", tool_placement: { grep_files: "toolbox", shell: "direct" } };
         writeFileSync(settingsPath, JSON.stringify(older), { mode: 0o600 });
         const note =
-          "fx: note: In ~/.fx/settings.json, tool_placement uses older words: web_search is toolbox, now called on_demand; " +
+          "fx: note: In ~/.fx/settings.json, tool_placement uses older words: grep_files is toolbox, now called on_demand; " +
           "shell is direct, now called always. They work the same, and keep working\n";
-        const get = await runFx(["config", "get", "tool_placement.web_search"], { cwd, env });
+        const get = await runFx(["config", "get", "tool_placement.grep_files"], { cwd, env });
         expect([get.code, get.stdout, get.stderr]).toEqual([0, "on_demand\n", note]);
         const getJson = await runFx(["config", "get", "tool_placement.shell", "--json"], { cwd, env });
         expect(JSON.parse(getJson.stdout).entries).toEqual([
           { key: "tool_placement.shell", value: "always", origin: "global", file: "~/.fx/settings.json" },
         ]);
         const list = await runFx(["config", "list"], { cwd, env });
-        expect(list.stdout).toContain("tool_placement.web_search=toolbox\n");
+        expect(list.stdout).toContain("tool_placement.grep_files=toolbox\n");
         expect(list.stdout).toContain("tool_placement.shell=direct\n");
         // list shows the files as written, so it has nothing to note.
         expect(list.stderr).toBe("");
@@ -6046,7 +6048,7 @@ describe("cli: status", () => {
 
         const doctor = await runFx(["doctor", "config"], { cwd, env });
         expect(doctor.code).toBe(0);
-        expect(doctor.stdout).toContain("tool_placement uses older words: web_search is toolbox, now called on_demand");
+        expect(doctor.stdout).toContain("tool_placement uses older words: grep_files is toolbox, now called on_demand");
         expect(doctor.stdout).toContain("fix: change toolbox to on_demand and direct to always in ~/.fx/settings.json");
       } finally {
         rmSync(root, { recursive: true, force: true });
@@ -17606,8 +17608,7 @@ describe("fx login Token Pass status", () => {
           .join("\n");
         expect(system).toContain(`<fx-turn-context>\nfx_version: ${expectedBuild().version}\nfx_channel: ${buildChannel}\nworkspace_root: `);
         expect(system).toContain("Check versions when they matter");
-        expect(system).toContain("For help using fx, consult https://fx.sh/llms.txt when needed.");
-        expect(system).not.toContain("fetch https://fx.sh/llms.txt first");
+        expect(system).not.toContain("https://fx.sh/llms.txt");
         expect(system).not.toContain("fx upgrade --channel dev");
         expect(system).not.toContain("patch, minor and major");
       } finally {

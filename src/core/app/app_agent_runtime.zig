@@ -3842,6 +3842,8 @@ test "a toolbox run of a built-in tool reads as a direct call of it in every sta
     app.tool_registry = test_builtin_tools.registry;
 
     const cases = [_]struct { name: []const u8, arguments: []const u8, active: []const u8, completed: []const u8, value: []const u8 }{
+        .{ .name = "web_fetch", .arguments = "{\"url\":\"https://example.com/page\"}", .active = "Fetching", .completed = "Fetched", .value = "https://example.com/page" },
+        .{ .name = "web_search", .arguments = "{\"query\":\"zig release notes\"}", .active = "Searching", .completed = "Searched", .value = "zig release notes" },
         .{ .name = "read_file", .arguments = "{\"path\":\"notes.txt\"}", .active = "Reading", .completed = "Read", .value = "notes.txt" },
         .{ .name = "glob_files", .arguments = "{\"pattern\":\"*.md\"}", .active = "Matching", .completed = "Matched", .value = "*.md" },
         .{ .name = "shell", .arguments = "{\"action\":\"run\",\"command\":\"zig build\"}", .active = "Running", .completed = "Ran", .value = "build" },
@@ -5510,8 +5512,7 @@ test "a fetch's status names its URL without a password or a credential's value 
 
     var app = try FakeApp.init(alloc);
     defer app.deinit();
-    const fetch_tools = [_]tool_dispatch.Tool{test_builtin_tools.web_fetch};
-    app.tool_registry = .{ .tools = fetch_tools[0..] };
+    app.tool_registry = test_builtin_tools.registry;
 
     const cases = [_]struct { url: []const u8, shown: []const u8 }{
         .{ .url = "https://example.com/p?a&token=tok_test_123&b=1#x&y", .shown = "https://example.com/p?a&token=[redacted]&b=1#x&y" },

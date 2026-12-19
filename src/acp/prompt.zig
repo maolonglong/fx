@@ -10850,11 +10850,18 @@ test "ACP deps validate malformed registered calls" {
     try deps.finalize_turn(deps.ctx, .{ .turn_id = 8, .outcome = .completed, .disposition = null });
     const validate = deps.validate_tool_call_texts orelse return error.TestExpectedEqual;
     const result = (try validate(deps.ctx, arena, .{
+        .id = "read",
+        .name = "read_file",
+        .arguments_json = "{\"path\":1}",
+    })).result;
+    try std.testing.expectEqualStrings("read_file field \"path\" must be a string", result.failure);
+
+    const disabled = (try validate(deps.ctx, arena, .{
         .id = "fetch",
         .name = "web_fetch",
         .arguments_json = "{\"url\":1}",
     })).result;
-    try std.testing.expectEqualStrings("web_fetch field \"url\" must be a string", result.failure);
+    try std.testing.expectEqualStrings("Unsupported tool: web_fetch", disabled.failure);
 }
 
 test "a content filter block after a kept failed turn keeps end_turn" {
@@ -10953,7 +10960,7 @@ test "ACP deps reject malformed native web_search calls" {
         .name = "web_search",
         .arguments_json = "{\"query\":\"x\"}",
     })).result;
-    try std.testing.expectEqualStrings("web_search field \"query\" must contain at least two characters", result.failure);
+    try std.testing.expectEqualStrings("Unsupported tool: web_search", result.failure);
 }
 
 const web_search_runtime_mod = @import("../core/tooling/web_search_runtime.zig");
@@ -11041,7 +11048,7 @@ test "ACP prompt projection configures web search then blocks native execution" 
         .arguments_json = "{\"query\":\"x\"}",
     })).result;
     const session = if (state.active_session) |*active| active else return error.TestExpectedEqual;
-    try std.testing.expectEqualStrings("web_search field \"query\" must contain at least two characters", validation.failure);
+    try std.testing.expectEqualStrings("Unsupported tool: web_search", validation.failure);
     try expectWebSearchInputs(alloc, &state.web_search_runtime, .{
         .api_key = session.api_key,
         .worker_model = session.model,
