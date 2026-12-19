@@ -1,10 +1,11 @@
 const std = @import("std");
 const testing_allocator = @import("../../core/shared/testing_allocator.zig");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const host_target = @import("../../core/hosts/target.zig");
 const experiment_build = @import("../../core/config/experiment_build.zig");
 const has_runner = experiment_build.included and !host_target.is_wasm;
-const fx_version = @import("../../version.zig").version;
+const fx_version = build_options.app_version;
 const command_admission = @import("../../core/permissions/command_admission.zig");
 const command_contract = @import("../../core/execution/command_contract.zig");
 const command_environment = @import("../../core/execution/command_environment.zig");

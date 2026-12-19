@@ -2,6 +2,7 @@
 //! Run with: `zig build test-fx -Dtest-filter='fork invariant' --summary all`
 
 const std = @import("std");
+const build_options = @import("build_options");
 const builtin_tools = @import("builtins/tools.zig");
 const runtime_profile = @import("core/hosts/runtime_profile.zig");
 const tool_dispatch = @import("core/tooling/tool_dispatch.zig");
@@ -37,6 +38,16 @@ test "fork invariant: X.Y.Z-N fork version suffixes parse and order" {
     try std.testing.expect(next.shouldInstall(.{
         .channel = .stable,
         .version = "0.0.21-1",
+        .revision = "unknown",
+    }));
+
+    // Same version (including any -Dapp-version override) must never re-download.
+    try std.testing.expect(update_target.isValidVersion(build_options.app_version));
+    var same = try update_target.Target.initStable(alloc, build_options.app_version);
+    defer same.deinit(alloc);
+    try std.testing.expect(!same.shouldInstall(.{
+        .channel = .stable,
+        .version = build_options.app_version,
         .revision = "unknown",
     }));
 }
