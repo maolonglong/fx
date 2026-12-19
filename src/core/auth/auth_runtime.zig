@@ -2894,12 +2894,26 @@ const connection_actions: []const AcquisitionAction = blk: {
     break :blk actions ++ [_]AcquisitionAction{.setup};
 };
 
+fn connectionActionVisible(action: AcquisitionAction) bool {
+    return action != .google_login or google_oauth.clientConfigured();
+}
+
 fn connectionChoiceCount() usize {
-    return connection_actions.len;
+    var count: usize = 0;
+    for (connection_actions) |action| {
+        if (connectionActionVisible(action)) count += 1;
+    }
+    return count;
 }
 
 fn connectionChoiceAt(index: usize) ?Choice {
-    return if (index < connection_actions.len) .{ .action = connection_actions[index] } else null;
+    var seen: usize = 0;
+    for (connection_actions) |action| {
+        if (!connectionActionVisible(action)) continue;
+        if (seen == index) return .{ .action = action };
+        seen += 1;
+    }
+    return null;
 }
 
 /// Teams match by name or slug, and keep their order, as every fx menu
@@ -7741,6 +7755,27 @@ test "auth onboarding picker exposes the setup paths" {
     var runtime: Runtime = .{};
     runtime.openOnboardingPicker(alloc);
 
+    // Without a configured Google OAuth client, Google AI Ultra login stays hidden
+    // while Gemini API key remains available.
+    const unconfigured = runtime.pickerView();
+    try std.testing.expect(unconfigured.include_skip);
+    try std.testing.expectEqual(@as(usize, 5), unconfigured.choiceCount());
+    try std.testing.expect((Choice{ .action = .login }).eql(unconfigured.choiceAt(0).?));
+    try std.testing.expect((Choice{ .action = .gemini_api_key }).eql(unconfigured.choiceAt(1).?));
+    try std.testing.expectEqualStrings("Gemini API key", unconfigured.choiceLabel(unconfigured.choiceAt(1).?));
+    try std.testing.expect((Choice{ .action = .chatgpt_login }).eql(unconfigured.choiceAt(2).?));
+    try std.testing.expect((Choice{ .action = .grok_login }).eql(unconfigured.choiceAt(3).?));
+    try std.testing.expect((Choice{ .action = .setup }).eql(unconfigured.choiceAt(4).?));
+    try std.testing.expect(unconfigured.choiceAt(5) == null);
+
+    var env: std.process.Environ.Map = .init(alloc);
+    defer env.deinit();
+    try env.put("FX_TEST_GOOGLE_TOKEN_URL", "http://127.0.0.1:1/token");
+    try env.put("FX_TEST_GOOGLE_CLIENT_ID", "test-google-client-id");
+    try env.put("FX_TEST_GOOGLE_CLIENT_SECRET", "test-google-client-secret");
+    io_mod.setEnvironMap(&env);
+    defer io_mod.resetEnvironForTest();
+
     const picker = runtime.pickerView();
     try std.testing.expect(picker.include_skip);
     try std.testing.expectEqual(@as(usize, 6), picker.choiceCount());
@@ -8223,7 +8258,10 @@ test "api key save from setup returns to the selected Connections row" {
     runtime.openPicker(alloc);
     try std.testing.expect(runtime.takePickerChoice(alloc) == null);
     try std.testing.expectEqual(PickerStage.connections, runtime.pickerView().stage);
-    for (0..5) |_| try std.testing.expect(runtime.movePicker(1));
+    // Google AI Ultra login is hidden when unconfigured, so setup is at index 4.
+    const setup_index = runtime.pickerView().choiceCount() - 1;
+    try std.testing.expectEqual(@as(usize, 4), setup_index);
+    for (0..setup_index) |_| try std.testing.expect(runtime.movePicker(1));
     try std.testing.expect((Choice{ .action = .setup }).eql(runtime.takePickerChoice(alloc).?));
 
     runtime.openApiKeyPickerFromRoot(alloc);
@@ -8238,8 +8276,8 @@ test "api key save from setup returns to the selected Connections row" {
     const picker = runtime.pickerView();
     try std.testing.expectEqual(PickerStage.connections, picker.stage);
     try std.testing.expect((Choice{ .action = .setup }).eql(picker.selected_choice.?));
-    try std.testing.expect((Choice{ .action = .grok_login }).eql(picker.choiceAt(4).?));
-    try std.testing.expect(picker.choiceIsSelected(picker.choiceAt(5).?));
+    try std.testing.expect((Choice{ .action = .grok_login }).eql(picker.choiceAt(setup_index - 1).?));
+    try std.testing.expect(picker.choiceIsSelected(picker.choiceAt(setup_index).?));
 }
 
 test "auth runtime saves and reloads through its injected secret store" {

@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const configured_provider = @import("../config/configured_provider.zig");
+const google_oauth = @import("google_oauth.zig");
 const host_target = @import("../hosts/target.zig");
 const model_provider = @import("../config/model_provider.zig");
 const provider_catalog = @import("provider_catalog.zig");
@@ -141,7 +142,7 @@ pub fn providerOptions(out: *[max_provider_options][]const u8) usize {
 pub fn providerMethods(id: model_provider.ProviderId) []const Method {
     return switch (id) {
         .gateway => &.{ .oauth, .api_key },
-        .google => &.{ .plan, .api_key },
+        .google => if (google_oauth.clientConfigured()) &.{ .plan, .api_key } else &.{.api_key},
         .codex, .grok, .configured => &.{},
     };
 }
@@ -169,10 +170,21 @@ test "provider options expose the catalog slugs the composer accepts" {
 }
 
 test "gateway and google expose method columns while direct subscription providers do not" {
+    const io_mod = @import("../shared/io.zig");
     try std.testing.expectEqual(@as(usize, 2), providerMethods(.gateway).len);
-    try std.testing.expectEqualSlices(Method, &.{ .plan, .api_key }, providerMethods(.google));
+    // Without a configured Google Desktop OAuth client, only Gemini API key is offered.
+    try std.testing.expectEqualSlices(Method, &.{.api_key}, providerMethods(.google));
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.codex).len);
     try std.testing.expectEqual(@as(usize, 0), providerMethods(.grok).len);
+
+    var env: std.process.Environ.Map = .init(std.testing.allocator);
+    defer env.deinit();
+    try env.put("FX_TEST_GOOGLE_TOKEN_URL", "http://127.0.0.1:1/token");
+    try env.put("FX_TEST_GOOGLE_CLIENT_ID", "test-google-client-id");
+    try env.put("FX_TEST_GOOGLE_CLIENT_SECRET", "test-google-client-secret");
+    io_mod.setEnvironMap(&env);
+    defer io_mod.resetEnvironForTest();
+    try std.testing.expectEqualSlices(Method, &.{ .plan, .api_key }, providerMethods(.google));
 }
 
 test "provider options include google on native builds" {

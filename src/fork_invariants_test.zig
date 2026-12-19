@@ -4,6 +4,8 @@
 const std = @import("std");
 const build_options = @import("build_options");
 const builtin_tools = @import("builtins/tools.zig");
+const credentials = @import("core/auth/credentials.zig");
+const provider_picker_catalog = @import("core/auth/provider_picker_catalog.zig");
 const runtime_profile = @import("core/hosts/runtime_profile.zig");
 const tool_dispatch = @import("core/tooling/tool_dispatch.zig");
 const tool_placement = @import("core/config/tool_placement.zig");
@@ -79,4 +81,14 @@ test "fork invariant: web_search, web_fetch, and install_skill stay disabled" {
 test "fork invariant: system prompt omits fx.sh/llms.txt" {
     const prompt = @embedFile("builtins/system_prompt.md");
     try std.testing.expect(std.mem.find(u8, prompt, "fx.sh/llms.txt") == null);
+}
+
+test "fork invariant: unconfigured Google plan login stays hidden and missing auth mentions custom providers" {
+    try std.testing.expectEqualSlices(
+        provider_picker_catalog.Method,
+        &.{.api_key},
+        provider_picker_catalog.providerMethods(.google),
+    );
+    try std.testing.expect(std.mem.find(u8, credentials.missing_credential_message, "~/.fx/settings.json") != null);
+    try std.testing.expect(std.mem.find(u8, credentials.missing_interactive_credential_message, "~/.fx/settings.json") != null);
 }
