@@ -191,7 +191,7 @@ const INSTALL_SH = [
   "",
   "tmp_bin=\"$(mktemp \"$(join_path \"$BIN_DIR\" \".fx.tmp.XXXXXX\")\")\"",
   "cp -- \"${tmp_dir}/fx\" \"$tmp_bin\"",
-  "chmod 755 -- \"$tmp_bin\"",
+  "chmod 755 \"$tmp_bin\"",
   "if [ \"$os_part\" = \"macos\" ] && command -v xattr >/dev/null 2>&1; then",
   "  xattr -d com.apple.quarantine \"$tmp_bin\" 2>/dev/null || true",
   "fi",
