@@ -6152,8 +6152,7 @@ test "gateway_system_prompt: source routing" {
     try expectDefaultPromptDoesNotContain("MCP");
     try expectDefaultPromptContains("Check versions when they matter");
     try expectDefaultPromptContains("Cite web sources");
-    try expectDefaultPromptContains("For help using fx, consult https://fx.sh/llms.txt when needed.");
-    try expectDefaultPromptDoesNotContain("fetch https://fx.sh/llms.txt first");
+    try expectDefaultPromptDoesNotContain("https://fx.sh/llms.txt");
     try expectDefaultPromptDoesNotContain("fx upgrade");
     try expectDefaultPromptDoesNotContain("only for facts unavailable locally");
 }
