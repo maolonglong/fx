@@ -68,8 +68,10 @@ class VersionFileTests(unittest.TestCase):
 
     def test_main_takes_the_version_from_the_version_file(self) -> None:
         main = zig_text.read(MAIN_FILE)
+        build = zig_text.read(REPO_ROOT / "build.zig")
         self.assertNotRegex(main, r'pub const version = "', "src/main.zig must not hold the version literal")
-        self.assertIn('@import("version.zig").version', main)
+        self.assertIn("build_options.app_version", main)
+        self.assertIn('@import("src/version.zig").version', build)
 
     def test_no_reader_takes_the_version_from_main_zig(self) -> None:
         offenders = []

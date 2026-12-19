@@ -192,13 +192,21 @@ fn compareVersions(a: []const u8, b: []const u8) std.math.Order {
     const bv = parseVersionParts(b);
     if (av[0] != bv[0]) return std.math.order(av[0], bv[0]);
     if (av[1] != bv[1]) return std.math.order(av[1], bv[1]);
-    return std.math.order(av[2], bv[2]);
+    if (av[2] != bv[2]) return std.math.order(av[2], bv[2]);
+    return std.math.order(av[3], bv[3]);
 }
 
 pub fn isValidVersion(raw: []const u8) bool {
     if (raw.len == 0 or raw.len > max_version_bytes) return false;
+    const base, const suffix = splitForkSuffix(raw);
+    if (suffix) |rev| {
+        if (rev.len == 0 or rev[0] == '0') return false;
+        for (rev) |byte| if (!std.ascii.isDigit(byte)) return false;
+        const parsed_rev = std.fmt.parseUnsigned(u32, rev, 10) catch return false;
+        if (parsed_rev == 0) return false;
+    }
     var count: usize = 0;
-    var parts = std.mem.splitScalar(u8, raw, '.');
+    var parts = std.mem.splitScalar(u8, base, '.');
     while (parts.next()) |part| {
         if (count == 3 or part.len == 0) return false;
         for (part) |byte| if (!std.ascii.isDigit(byte)) return false;
@@ -206,6 +214,13 @@ pub fn isValidVersion(raw: []const u8) bool {
         count += 1;
     }
     return count == 3;
+}
+
+fn splitForkSuffix(raw: []const u8) struct { []const u8, ?[]const u8 } {
+    if (std.mem.findScalar(u8, raw, '-')) |dash| {
+        return .{ raw[0..dash], raw[dash + 1 ..] };
+    }
+    return .{ raw, null };
 }
 
 pub fn isValidRevision(raw: []const u8) bool {
@@ -227,12 +242,17 @@ pub fn displayRevision(revision: []const u8) ?[]const u8 {
     return revision[0..display_revision_bytes];
 }
 
-fn parseVersionParts(raw: []const u8) [3]u32 {
-    var values = [_]u32{ 0, 0, 0 };
-    var parts = std.mem.splitScalar(u8, normalizeVersion(raw), '.');
-    for (&values) |*value| {
+fn parseVersionParts(raw: []const u8) [4]u32 {
+    var values = [_]u32{ 0, 0, 0, 0 };
+    const normalized = normalizeVersion(raw);
+    const base, const suffix = splitForkSuffix(normalized);
+    var parts = std.mem.splitScalar(u8, base, '.');
+    for (values[0..3]) |*value| {
         const part = parts.next() orelse break;
         value.* = std.fmt.parseUnsigned(u32, part, 10) catch 0;
+    }
+    if (suffix) |rev| {
+        values[3] = std.fmt.parseUnsigned(u32, rev, 10) catch 0;
     }
     return values;
 }
@@ -453,8 +473,16 @@ fn fuzzStableTarget(_: void, smith: *std.testing.Smith) anyerror!void {
     // made only of digits and dots after an optional leading `v`.
     const stable = target.stable;
     // Checked apart from isValidVersion, so a broken range check still fails
-    // here: three parts, each a whole number that fits a u32.
-    var parts = std.mem.splitScalar(u8, stable.version, '.');
+    // here: three dot-separated u32 parts plus an optional positive `-N` fork suffix.
+    const dash = std.mem.findScalar(u8, stable.version, '-');
+    const base = if (dash) |idx| stable.version[0..idx] else stable.version;
+    if (dash) |idx| {
+        const rev_str = stable.version[idx + 1 ..];
+        try std.testing.expect(rev_str.len > 0 and rev_str[0] != '0');
+        const rev = try std.fmt.parseUnsigned(u32, rev_str, 10);
+        try std.testing.expect(rev > 0);
+    }
+    var parts = std.mem.splitScalar(u8, base, '.');
     var count: usize = 0;
     while (parts.next()) |part| : (count += 1) {
         try std.testing.expect(part.len > 0);
@@ -464,8 +492,37 @@ fn fuzzStableTarget(_: void, smith: *std.testing.Smith) anyerror!void {
     try std.testing.expectEqualStrings(std.mem.trim(u8, bytes, " \t\r\n"), stable.artifact_ref);
     try std.testing.expectEqualStrings(normalizeVersion(stable.artifact_ref), stable.version);
     for (stable.artifact_ref, 0..) |byte, i| {
-        try std.testing.expect(std.ascii.isDigit(byte) or byte == '.' or (i == 0 and byte == 'v'));
+        try std.testing.expect(std.ascii.isDigit(byte) or byte == '.' or byte == '-' or (i == 0 and byte == 'v'));
     }
+}
+
+test "fork version suffix X.Y.Z-N validates and orders numerically" {
+    try std.testing.expect(isValidVersion("0.0.21-1"));
+    try std.testing.expect(isValidVersion("0.0.21-10"));
+    try std.testing.expect(!isValidVersion("0.0.21-"));
+    try std.testing.expect(!isValidVersion("0.0.21-0"));
+    try std.testing.expect(!isValidVersion("0.0.21-01"));
+    try std.testing.expect(!isValidVersion("0.0.21-1-2"));
+    try std.testing.expect(!isValidVersion("0.0.21-alpha"));
+    try std.testing.expect(!isValidVersion("0.0.21-4294967296"));
+
+    const alloc = std.testing.allocator;
+    var fork1 = try Target.initStable(alloc, "v0.0.21-1");
+    defer fork1.deinit(alloc);
+    var fork2 = try Target.initStable(alloc, "0.0.21-2");
+    defer fork2.deinit(alloc);
+    var fork10 = try Target.initStable(alloc, "0.0.21-10");
+    defer fork10.deinit(alloc);
+    var next_upstream = try Target.initStable(alloc, "0.0.22");
+    defer next_upstream.deinit(alloc);
+
+    try std.testing.expect(fork1.shouldInstall(.{ .channel = .stable, .version = "0.0.21", .revision = "unknown" }));
+    try std.testing.expect(!fork1.shouldInstall(.{ .channel = .stable, .version = "0.0.21-1", .revision = "unknown" }));
+    try std.testing.expect(fork2.shouldInstall(.{ .channel = .stable, .version = "0.0.21-1", .revision = "unknown" }));
+    try std.testing.expect(fork10.shouldInstall(.{ .channel = .stable, .version = "0.0.21-2", .revision = "unknown" }));
+    try std.testing.expect(!fork2.shouldInstall(.{ .channel = .stable, .version = "0.0.21-10", .revision = "unknown" }));
+    try std.testing.expect(next_upstream.shouldInstall(.{ .channel = .stable, .version = "0.0.21-10", .revision = "unknown" }));
+    try std.testing.expect(!fork10.shouldInstall(.{ .channel = .stable, .version = "0.0.22", .revision = "unknown" }));
 }
 
 test "a stable latest.txt parses into a safe target or is refused on fuzzed bytes" {

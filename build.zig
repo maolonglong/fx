@@ -61,7 +61,7 @@ pub fn build(b: *std.Build) void {
 
     const git_commit = readGitCommit(b);
     const build_number = readBuildNumber(b);
-    const app_version = @import("src/version.zig").version;
+    const app_version = b.option([]const u8, "app-version", "Override application version string") orelse @import("src/version.zig").version;
     const update_channel = b.option(UpdateChannel, "update-channel", "Build update channel (stable or dev)") orelse .stable;
     const release_cdn_base = b.option([]const u8, "release-cdn-base", "Base URL for release manifests and archives") orelse "https://fx.chensl.me";
     const release_repo = b.option([]const u8, "release-repo", "GitHub owner/repo for release notes and dev compare links") orelse "maolonglong/fx";
