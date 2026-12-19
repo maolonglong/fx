@@ -23,7 +23,7 @@ const theme = @import("../shared/theme.zig");
 const themes = @import("../themes/themes.zig");
 const types = @import("../shared/types.zig");
 const update_target = @import("../upgrade/update_target.zig");
-const compactor = @import("../compactor/compactor.zig");
+const compact = @import("../config/auto_compact_percent.zig");
 const tool_result_limits = @import("../tooling/tool_result_limits.zig");
 
 const Allocator = std.mem.Allocator;
@@ -266,7 +266,7 @@ pub fn change(options: Options, problem: *WriteProblem) error{ RefusedConfigSett
         },
         .auto_compact_percent => {
             const percent = std.fmt.parseUnsigned(u8, raw, 10) catch 0;
-            if (!compactor.isValidPercent(percent)) return invalid(problem, "a whole number from 10 to 80");
+            if (!compact.isValidPercent(percent)) return invalid(problem, compact.rule);
             patch.auto_compact_percent = percent;
             return .{ .patch = patch, .value = .{ .integer = percent } };
         },

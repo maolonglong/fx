@@ -510,11 +510,7 @@ describe("provider compaction", () => {
     }, 240_000);
   }
 
-  // When the instructions and tools fill most of the model's room, the
-  // request passes 80% of it after a turn or two, but compaction can only
-  // shrink the conversation, so fx would compact at almost every turn. It
-  // starts when the conversation fills 80% of the room they leave.
-  test("a model whose instructions and tools fill most of its room compacts once the conversation fills its share, not at every turn", async () => {
+  test("a small window counts instructions and tools once and keeps short turns below the threshold", async () => {
     const model = "xai/grok-5";
     const shortStep = (request: { body: Body }) => ({ kind: "final" as const, text: `Turn ${Number(lastUserText(request.body).match(/TURN (\d+)/)?.[1] ?? 0)} done. ${"Some detail of the answer. ".repeat(10)}` });
     // The first request of a fresh session: almost all of it is fixed.
@@ -537,19 +533,19 @@ describe("provider compaction", () => {
       }
     }
     expect(first).toBeGreaterThan(1_000);
-    // 80% of the usable room sits 300 tokens above that first request, so
-    // the request passes it within two turns.
-    const usable = Math.ceil((first + 300) / 0.8);
+    // Leave room for the short turns even though the output limit exceeds that headroom.
+    const window = Math.ceil((first + 1_800) / 0.9);
     await withSession(model, {
-      models: [{ id: model, type: "language", tags: ["tool-use"], context_window: usable + 2048, max_tokens: 2048 }],
+      models: [{ id: model, type: "language", tags: ["tool-use"], context_window: window, max_tokens: 2048 }],
       step: shortStep,
     }, async (session) => {
       const { root, cwd, env, sessionId } = session;
       for (let turn = 7; turn <= 9; turn += 1) {
         expect((await ask(env, cwd, root, `t${turn}`, ["--resume", sessionId], `TURN ${turn} Continue.`)).code).toBe(0);
       }
-      const commits = (trace(root).match(/event=committed/g) ?? []).length;
-      expect(commits).toBeLessThanOrEqual(1);
+      const log = trace(root);
+      expect(log).toContain(`compact_at_tokens=${Math.floor(window * 0.9)} compact_at_percent=90`);
+      expect(log).not.toContain("event=committed");
     });
   }, 240_000);
 

@@ -5331,7 +5331,7 @@ describe("cli: status", () => {
         expect(schema.properties.fast_mode).toEqual({ description: "Use faster inference when the model supports it", type: "boolean" });
         expect(schema.properties.provider.description).toBe("The service for model requests: gateway, google, codex, grok, or a name under providers");
         expect(schema.properties.permission_mode.enum).toEqual(["ask", "auto", "full-access", "yolo"]);
-        expect(schema.properties.auto_compact_percent).toMatchObject({ type: "integer", minimum: 10, maximum: 80 });
+        expect(schema.properties.auto_compact_percent).toMatchObject({ type: "integer", minimum: 10, maximum: 90 });
         expect(schema.properties.statusLine).toMatchObject({ description: "Older name of status_line", deprecated: true });
         expect(schema.properties.status_line).toMatchObject({ description: "What the footer shows" });
         expect(schema.properties.workspaces.additionalProperties).toEqual({ $ref: "#/$defs/workspace" });
@@ -7350,7 +7350,7 @@ describe("cli: resumed token calibration", () => {
   };
 
   // Each run is its own `fx ask` process with its own trace of the
-  // compaction decisions, compacting at `percent` of the usable input.
+  // compaction decisions, compacting at `percent` of the context window.
   function tracedAsk(home: string, gateway: { baseUrl: string; chatUrl: string }) {
     const workspace = join(home, "workspace");
     mkdirSync(workspace);

@@ -361,14 +361,13 @@ async function assertLive(terminal: InstanceType<typeof TmuxSession>) {
 /// turn as it ran, while the model never gets a.txt back: not on the next
 /// turn, and not after the reopen.
 // fx measures a request as a whole, tool catalog included, and compacts when
-// that estimate reaches 10% of the usable input: the window less the 8192
-// tokens kept for output. The turn must compact once, after a.txt's preview
+// that estimate reaches 10% of the context window. The turn must compact once, after a.txt's preview
 // and before the calls that follow. Measured: a point below about 6.6k
 // compacts on the turn's first request, and a point up to about 8.9k gives
 // exactly one compaction. The point, 7.8k, sits about 1.1k from either side,
 // so a tool catalog that grows by less than that keeps one compaction.
 const FOLDED_AUTO_COMPACT_AT_TOKENS = 7_800;
-const FOLDED_AUTO_CONTEXT_WINDOW = FOLDED_AUTO_COMPACT_AT_TOKENS * 10 + 8192;
+const FOLDED_AUTO_CONTEXT_WINDOW = FOLDED_AUTO_COMPACT_AT_TOKENS * 10;
 
 async function foldedReadAfterReopen(trigger: "auto" | "overflow") {
   const root = mkdtempSync(join(tmpdir(), `fx-folded-read-${trigger}-`));
@@ -1347,15 +1346,14 @@ const NOTICE_DONE = "NOTICE_ROWS_DONE_7c1a";
 const NOTICE_REJECTION = "REJECTED_9d2e";
 const NOTICE_HANDOFF = "Facts:\nF1: NOTICE_ROWS_HANDOFF_51aa: the user asked to read three files.";
 // fx measures a request as a whole, tool catalog included, and compacts when
-// that estimate reaches 10% of the usable input: the window less the 8192
-// tokens kept for output. This turn must compact once, after a.txt's preview
+// that estimate reaches 10% of the context window. This turn must compact once, after a.txt's preview
 // and before the calls that follow, so the point sits between them. Measured
 // here: about 6.4k for the turn's first request, 8.5k with a.txt's preview of
 // one-letter words, and 6.2k to 6.8k for the requests after the compaction.
 // The point, 7.6k, is about 0.9k from either side, so a tool catalog that
 // grows by less than that still yields one compaction.
 const NOTICE_AUTO_COMPACT_AT_TOKENS = 7_600;
-const NOTICE_AUTO_CONTEXT_WINDOW = NOTICE_AUTO_COMPACT_AT_TOKENS * 10 + 8192;
+const NOTICE_AUTO_CONTEXT_WINDOW = NOTICE_AUTO_COMPACT_AT_TOKENS * 10;
 const NOTICE_CLOCK = /\((?:\d+h)?(?:\d+m)?\d+s\)/g;
 
 type NoticeMiddle = "overflow" | "auto" | "provider-error" | "effort" | "empty-reply";

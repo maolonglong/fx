@@ -1121,7 +1121,7 @@ for (const [name, value, rule] of [
   ["FX_PROVIDER_ORDER", ",", "FX_PROVIDER_ORDER accepts comma-separated provider slugs (letters, digits, '-'), at most 8, with no repeats"],
   ["FX_PERMISSION_MODE", "sometimes", "FX_PERMISSION_MODE accepts ask, auto, or full-access"],
   ["FX_MAX_AGENT_STEPS", "many", "FX_MAX_AGENT_STEPS accepts a whole number, or 0 for no limit"],
-  ["FX_AUTO_COMPACT_PERCENT", "5", "FX_AUTO_COMPACT_PERCENT accepts a whole number from 10 to 80"],
+  ["FX_AUTO_COMPACT_PERCENT", "5", "FX_AUTO_COMPACT_PERCENT accepts a whole number from 10 to 90"],
 ] as const) {
   test(`ACP initialize names a refused ${name} and sends no request`, async () => {
     const fixture = createConfiguredProviderFixture();
@@ -7173,7 +7173,7 @@ describe("acp: model-independent", () => {
         { type: "finish", finishReason: { unified: "stop", raw: "stop" } },
       ]);
       // About 30,000 estimated tokens: past 20 percent of the model's input,
-      // well short of the default 80 percent.
+      // well short of the default 90 percent.
       const large = "ACP_LARGE_REPLY\n" + "historical reference line, not new completed work.\n".repeat(2_400);
       for (const percent of [undefined, "20"]) {
         const root = createIsolatedRoot("fx-acp-compact-percent-");
@@ -7215,7 +7215,7 @@ describe("acp: model-independent", () => {
       ]);
       const root = createIsolatedRoot("fx-acp-manual-compact-");
       writeFileSync(join(root.workspace, "notes.txt"), "ACP_MANUAL_COMPACT_FILE_LINE\n".repeat(3_500));
-      // Turn 1 reads a large file (below the default 80% auto-compact point of
+      // Turn 1 reads a large file (below the default 90% auto-compact point of
       // 128,000, so automatic compaction does not fire), requiring model notes
       // when manual /compact runs while keeping turn 2 unchanged.
       const gateway = startFakeGateway([

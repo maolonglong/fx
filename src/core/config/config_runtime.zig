@@ -68,9 +68,7 @@ pub const Settings = struct {
     yolo_acknowledged: ?bool = null,
     max_agent_steps: ?usize = null,
     max_tool_result_bytes: ?usize = null,
-    /// Share of the usable input that the instructions and tools leave, 10
-    /// to 80 percent, that the conversation fills when automatic compaction
-    /// starts. Profile-only.
+    /// Percentage of the context window that triggers automatic compaction. Profile-only.
     auto_compact_percent: ?u8 = null,
     context_limits: context_limits.Overrides = .{},
     /// Where built-in tools are offered, by tool. Profile-only.
@@ -6556,11 +6554,11 @@ test "theme setting rejects non-string values" {
     try std.testing.expectEqualStrings("cursor-light", parsed.theme.?);
 }
 
-test "auto compaction percent is a profile setting between 10 and 80" {
-    var global = try parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":50}");
+test "auto compaction percent is a profile setting between 10 and 90" {
+    var global = try parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":90}");
     defer global.deinit(std.testing.allocator);
-    try std.testing.expectEqual(@as(?u8, 50), global.auto_compact_percent);
-    try std.testing.expectError(error.InvalidAutoCompactPercentValue, parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":90}"));
+    try std.testing.expectEqual(@as(?u8, 90), global.auto_compact_percent);
+    try std.testing.expectError(error.InvalidAutoCompactPercentValue, parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":91}"));
     try std.testing.expectError(error.InvalidAutoCompactPercentValue, parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":5}"));
     try std.testing.expectError(error.InvalidAutoCompactPercentValue, parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":-1}"));
     try std.testing.expectError(error.InvalidAutoCompactPercentType, parseSettingsJson(std.testing.allocator, "{\"auto_compact_percent\":\"50\"}"));

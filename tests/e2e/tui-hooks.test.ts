@@ -2773,11 +2773,11 @@ test.skipIf(!tmuxAvailable())(
   TEST_TIMEOUT,
 );
 
-// Automatic compaction runs before a turn's next request once its estimate reaches 10% of the usable input: the window
-// less the 8,192 tokens kept for output. The turn's first request stays under that line, and the request after a.txt's
+// Automatic compaction runs before a turn's next request once its estimate reaches 10% of the context window.
+// The turn's first request stays under that line, and the request after a.txt's
 // preview is over it (tui-compaction-activity.test.ts measures the same point, FOLDED_AUTO_CONTEXT_WINDOW).
 const AUTO_COMPACT_PERCENT = 10;
-const autoCatalog = [{ id: MODEL, type: "language", tags: ["tool-use"], context_window: 86_192, max_tokens: 8192 }];
+const autoCatalog = [{ id: MODEL, type: "language", tags: ["tool-use"], context_window: 78_000, max_tokens: 8192 }];
 
 test.skipIf(!tmuxAvailable())(
   "Escape during the PreCompact hook of an automatic compaction cancels the turn, with no block notice",
@@ -3434,7 +3434,7 @@ const SKILL_STEER_TEXT = "SKILL_STEER_NOW";
 const IMAGE_STEER_TEXT = "IMAGE_STEER_NOW";
 // A 1x1 PNG, sent by path. Its base64 is in the model request when the image is attached.
 const STEER_PNG_BASE64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-const visionCatalog = [{ id: MODEL, type: "language", tags: ["tool-use", "vision", "file-input"], context_window: 86_192, max_tokens: 8192 }];
+const visionCatalog = [{ id: MODEL, type: "language", tags: ["tool-use", "vision", "file-input"], context_window: 78_000, max_tokens: 8192 }];
 // The hook's first two runs wait for a steer each, and its third run returns at once. The run count lives in the file
 // REV_COUNT names, so the command text names no path.
 const COUNTED_HOOK_CMD = 'N=$(cat "$REV_COUNT" 2>/dev/null || echo 0); N=$((N+1)); echo $N > "$REV_COUNT"; if [ "$N" -le 2 ]; then exec 3> "$REV_FIFO"; echo $$ >> "$REV_PID"; exec sleep 30; fi';

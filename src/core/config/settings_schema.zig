@@ -335,7 +335,7 @@ test "the settings.json schema lists every key fx reads there and nothing else" 
     const mode = properties.get("permission_mode").?.object;
     try std.testing.expectEqual(@as(usize, 4), mode.get("enum").?.array.items.len);
     const percent = properties.get("auto_compact_percent").?.object;
-    try std.testing.expectEqual(@as(i64, 80), percent.get("maximum").?.integer);
+    try std.testing.expectEqual(@as(i64, 90), percent.get("maximum").?.integer);
     const status_line = properties.get("status_line").?.object;
     try std.testing.expectEqualStrings("boolean", status_line.get("properties").?.object.get("context").?.object.get("type").?.string);
     try std.testing.expect(!status_line.contains("deprecated"));

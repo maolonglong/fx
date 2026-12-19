@@ -3662,7 +3662,7 @@ test "processQueuedPrompt uses one available capability snapshot for compaction 
         .model = "anthropic/claude-opus-4.6",
         .capabilities = model_capabilities.resolveCapabilities(
             "anthropic/claude-opus-4.6",
-            .{ .context_window = 32_000, .max_output_tokens = 16_000 },
+            .{ .context_window = 24_000, .max_output_tokens = 16_000 },
         ),
     }};
     const completions = [_]FakeCompletion{
@@ -3797,7 +3797,7 @@ test "processQueuedPrompt compacts with the selected working model" {
     for (cases) |case| {
         const available_overrides = [_]ModelCapabilityOverride{.{
             .model = case.working_model,
-            .capabilities = .{ .context_window = 32_000, .max_output_tokens = 16_000 },
+            .capabilities = .{ .context_window = 24_000, .max_output_tokens = 16_000 },
         }};
         const completions = [_]FakeCompletion{
             .{ .content = "The earlier assistant work is summarized." },
@@ -3824,7 +3824,7 @@ test "processQueuedPrompt compacts with the selected working model" {
 
     const unavailable_capabilities = [_]ModelCapabilityOverride{.{
         .model = "anthropic/claude-opus-4.6",
-        .capabilities = .{ .context_window = 32_000, .max_output_tokens = 16_000 },
+        .capabilities = .{ .context_window = 24_000, .max_output_tokens = 16_000 },
     }};
     const unused = [_]FakeCompletion{.{ .content = "must not run" }};
     var unavailable_gateway = FakeGateway.init(alloc, &unused);
@@ -4603,7 +4603,7 @@ test "a GPT-6 turn whose first request compacts decides its effort again against
         .{ .assistant = .{ .user = .{ .text = @constCast("older request") }, .assistant = @constCast("older answer"), .execution = .{ .tool_steps = &old_steps, .turn_effort = effort("high") } } },
         .{ .assistant = .{ .user = .{ .text = @constCast("recent request") }, .assistant = @constCast("recent answer"), .execution = .{ .turn_effort = effort("low"), .effort_update = effort("low") } } },
     };
-    const overrides = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = 32_000, .max_output_tokens = 16_000, .reasoning_efforts = .fromSlice(&gpt6_efforts) } }};
+    const overrides = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = 24_000, .max_output_tokens = 16_000, .reasoning_efforts = .fromSlice(&gpt6_efforts) } }};
     const completions = [_]FakeCompletion{
         .{ .content = "The earlier assistant work is summarized." },
         .{ .content = "Done" },
@@ -4649,7 +4649,7 @@ test "compaction writes the summary with the least reasoning each model accepts"
     const fallback_efforts = [_]types.ReasoningEffort{ effort("none"), effort("low"), effort("high"), effort("xhigh") };
     const model = "anthropic/claude-opus-5.5";
     const overrides = [_]ModelCapabilityOverride{
-        .{ .model = model, .capabilities = .{ .context_window = 32_000, .max_output_tokens = 16_000, .reasoning_efforts = .fromSlice(&primary_efforts) } },
+        .{ .model = model, .capabilities = .{ .context_window = 24_000, .max_output_tokens = 16_000, .reasoning_efforts = .fromSlice(&primary_efforts) } },
         .{ .model = "openai/gpt-6-sol", .capabilities = .{ .context_window = 400_000, .max_output_tokens = 16_000, .reasoning_efforts = .fromSlice(&fallback_efforts) } },
     };
     // The conversation's model fails the summary, so the fallback writes it.
@@ -4734,7 +4734,7 @@ test "processQueuedPrompt projects bounded output limits into gateway requests" 
     }
 }
 
-test "processQueuedPrompt semantically compacts history at eighty percent and continues" {
+test "processQueuedPrompt semantically compacts history at ninety percent and continues" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -4756,7 +4756,7 @@ test "processQueuedPrompt semantically compacts history at eighty percent and co
     const model = "provider/automatic-compaction";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     hooks.available_capability_overrides = &available_overrides;
@@ -4867,7 +4867,7 @@ test "processQueuedPrompt delivers steering queued during in-turn compaction wit
     const model = "provider/compaction-steering";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     const steering = [_][]const u8{"STEER_DURING_COMPACT_SENTINEL"};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
@@ -4968,7 +4968,7 @@ fn compactBehindSystemPrompt(comptime system_bytes: usize) !usize {
     config.system_prompt = text_utils.repeat("i", system_bytes);
     var job = fixture.job();
     job.model = @constCast(model);
-    var old_steps = [_]types.ToolExecutionStep{.{ .assistant = @constCast("OLD_BUDGET_FACT " ++ text_utils.repeat("h", 380_000)) }};
+    var old_steps = [_]types.ToolExecutionStep{.{ .assistant = @constCast("OLD_BUDGET_FACT " ++ text_utils.repeat("h", 430_000)) }};
     var history = [_]HistoryTurn{
         .{ .assistant = .{ .user = .{ .text = @constCast("older") }, .assistant = @constCast("older done"), .execution = .{ .tool_steps = &old_steps } } },
         .{ .assistant = .{ .user = .{ .text = @constCast("middle") }, .assistant = @constCast("MIDDLE_BUDGET_FACT " ++ text_utils.repeat("m", 8_000)) } },
@@ -5646,7 +5646,7 @@ test "cancelled automatic compaction is retried by the next prompt" {
     const model = "provider/cancelled-automatic-compaction";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     hooks.available_capability_overrides = &available_overrides;
@@ -5729,7 +5729,7 @@ test "a cancel during the compaction's follow-up keeps the compaction and the ca
     const model = "provider/cancelled-follow-up";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     hooks.available_capability_overrides = &available_overrides;
@@ -5846,7 +5846,7 @@ test "a cancel during the compaction's follow-up sends no request on a provider 
     const model = "provider/cancelled-follow-up";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     // The second prompt does not fit even after the compaction, so a build
     // after the cancel would end the turn as failed for its size.
@@ -7252,7 +7252,7 @@ fn runCompactingResumedTurn(hooks: *FakeAgentRuntimeDeps, gateway: *FakeGateway,
     const model = "provider/compaction-handoff";
     const available_overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 45_000 },
+        .capabilities = .{ .context_window = 40_000 },
     }};
     hooks.available_capability_overrides = &available_overrides;
     defer hooks.available_capability_overrides = &.{};
@@ -7697,7 +7697,7 @@ test "retained context compaction preserves recovered historical replay" {
     };
     const old_tokens = estimateTextTokens(old_text);
     const recent_tokens = estimateTextTokens(recent_result);
-    const capabilities = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = @intCast((old_tokens + recent_tokens / 2) * 5 / 4) } }};
+    const capabilities = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = @intCast((old_tokens + recent_tokens / 2) * 10 / 9) } }};
     var gateway = FakeGateway.init(alloc, &.{
         .{ .content = "Earlier work established the project facts." },
         .{ .content = "The saved read result remains available." },
@@ -7736,7 +7736,7 @@ test "compaction summarizes an oversized only recent exchange without repeating 
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     defer hooks.deinit();
     const model = "provider/recent-only";
-    const capabilities = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = 3_000 } }};
+    const capabilities = [_]ModelCapabilityOverride{.{ .model = model, .capabilities = .{ .context_window = 2_700 } }};
     hooks.available_capability_overrides = &capabilities;
     hooks.permission_decisions = &.{.once};
     hooks.exec_plans = &.{.{ .result = .{ .model_output = original_result } }};
@@ -7870,7 +7870,7 @@ test "interruption after automatic compaction retains the recent and new executi
     const model = "provider/compaction-interruption";
     const overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 15_000 },
+        .capabilities = .{ .context_window = 13_500 },
     }};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     defer hooks.deinit();
@@ -7925,7 +7925,7 @@ test "context overflow after automatic compaction retries with new execution" {
     const model = "provider/compaction-interruption";
     const overrides = [_]ModelCapabilityOverride{.{
         .model = model,
-        .capabilities = .{ .context_window = 15_000 },
+        .capabilities = .{ .context_window = 13_500 },
     }};
     var hooks = FakeAgentRuntimeDeps.init(alloc);
     defer hooks.deinit();

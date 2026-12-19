@@ -149,6 +149,7 @@ async function toolboxRun(model: string, label: string, phases: { phase: string;
   mkdirSync(cwd, { mode: 0o700 });
   writeFileSync(join(cwd, "notes.txt"), "TOOLBOX_MENU_NOTES\n");
   writeFileSync(join(home, ".fx/settings.json"), JSON.stringify({ model, auto_upgrade: false }), { mode: 0o600 });
+  writeProfileSkill(home, "menu-seed");
   const agentBodies: string[] = [];
   let phase = "";
   const gateway = startDynamicFakeGateway((raw: string) => {
@@ -298,7 +299,7 @@ test("overflow recovery in the middle of a turn keeps the toolbox menu the conve
 // keeps (tests/tla/session/TurnStream.tla LogKeepsCutResults), and the turn
 // ends either way.
 for (const refuseFirst of [false, true]) test(`automatic compaction clips a tool call argument larger than the context window${refuseFirst ? " after the provider refuses the first compaction request" : ""}`, async () => {
-  const content = "BIG_ARGUMENT_START\n" + "x".repeat(1_000_000) + "\nBIG_ARGUMENT_END";
+  const content = "BIG_ARGUMENT_START\n" + "x".repeat(1_100_000) + "\nBIG_ARGUMENT_END";
   const summaries: string[] = [];
   let agentRequests = 0;
   const run = await toolboxRun("fixture/compaction", `big argument${refuseFirst ? " refused" : ""}`, [

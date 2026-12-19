@@ -321,10 +321,10 @@ test.skipIf(!ready)("the app: a cancel whose mark needs a new block after the di
 }, TIMEOUT * 8);
 
 // The fake model's window: an automatic compaction starts once a request
-// reaches 10% of what is left after the output's 8192 tokens, which a.txt's
+// reaches 10% of the context window, which a.txt's
 // read passes and the prompt alone does not (`tests/e2e/tui-compaction-activity.test.ts`).
 const COMPACT_AT_TOKENS = 7_800;
-const CONTEXT_WINDOW = COMPACT_AT_TOKENS * 10 + 8192;
+const CONTEXT_WINDOW = COMPACT_AT_TOKENS * 10;
 
 test.skipIf(!ready)("the app: a cancel while compaction records wait, on a disk that filled while the session was live, lands alone in the log's reserve, and the next launch does not continue the turn", async () => {
   // The mark must not take the records that wait, or it is no lone mark and

@@ -12284,7 +12284,7 @@ test "compaction activity automatic error provenance excludes secondary finaliza
             var host: Host = .{ .fake = support.FakeAgentRuntimeDeps.init(alloc) };
             defer host.fake.deinit();
             const model = "provider/compaction-provenance";
-            host.fake.available_capability_overrides = &.{.{ .model = model, .capabilities = .{ .context_window = 45_000 } }};
+            host.fake.available_capability_overrides = &.{.{ .model = model, .capabilities = .{ .context_window = 40_000 } }};
             if (secondary_failure) host.fake.finalization_error = error.ContextCapacityExceeded;
             const provider_failure: support.FakeCompletion = .{ .status = .bad_request, .err_body = "{\"error\":{\"message\":\"summary request rejected\"}}" };
             var gateway = support.FakeGateway.init(alloc, &.{ provider_failure, provider_failure });
@@ -12397,7 +12397,7 @@ test "automatic compaction interruption persists transport cancellation and pres
         };
         defer host.fake.deinit();
         const model = "provider/compaction-interruption";
-        host.fake.available_capability_overrides = &.{.{ .model = model, .capabilities = .{ .context_window = 45_000 } }};
+        host.fake.available_capability_overrides = &.{.{ .model = model, .capabilities = .{ .context_window = 40_000 } }};
         var gateway = support.FakeGateway.init(alloc, &.{});
         defer gateway.deinit();
         var deps = host.fake.deps();

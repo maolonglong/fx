@@ -4,6 +4,7 @@
 //! reports them.
 
 const std = @import("std");
+const compact = @import("auto_compact_percent.zig");
 const experiment_build = @import("experiment_build.zig");
 const gateway_endpoint = @import("../gateway_endpoint/gateway_endpoint.zig");
 const provider_order = @import("../shared/provider_order.zig");
@@ -259,7 +260,7 @@ pub fn isExperimentalOnlyKey(name: []const u8) bool {
 const all_keys = [_]Key{
     .{ .name = "$schema", .where = .editor, .kind = .string, .top_level_only = true, .description = "The JSON Schema editors use to check this file" },
     .{ .name = "additional_directories", .where = .profile, .kind = .strings, .workspace_only = true, .description = "Directories added to this workspace; manage them with fx workspace" },
-    .{ .name = "auto_compact_percent", .where = .profile, .kind = .integer, .extra = &.{ .minimum = 10, .maximum = 80 }, .description = "Start automatic compaction when the conversation fills this percentage of the input capacity that instructions and tools leave" },
+    .{ .name = "auto_compact_percent", .where = .profile, .kind = .integer, .extra = &.{ .minimum = compact.min_percent, .maximum = compact.max_percent }, .description = "Start automatic compaction when the request reaches this percentage of the context window" },
     .{ .name = "auto_upgrade", .where = .profile, .kind = .boolean, .description = "Download and install updates in the background" },
     .{ .name = "cache_warming", .where = .profile, .kind = .boolean, .description = "Keep a waiting Claude conversation's prompt cache alive for up to 30 minutes" },
     .{ .name = "codex_model", .where = .profile, .kind = .string, .extra = &.{ .superseded_by = "models.codex" }, .description = "Older form of models.codex" },

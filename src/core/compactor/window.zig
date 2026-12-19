@@ -58,12 +58,11 @@ pub const Size = struct {
         return std.math.cast(usize, @as(u128, tokens) * correction.estimated / correction.measured) orelse std.math.maxInt(usize);
     }
 
-    /// The sizes for a model, compacting automatically at `percent` of its
-    /// usable input.
     pub fn of(capabilities: model_capabilities.Capabilities, percent: u8) Size {
+        const window = capabilities.context_window orelse return .{ .compact_at_tokens = null, .usable_tokens = null };
         return .{
-            .compact_at_tokens = compactAtTokens(capabilities, percent),
-            .usable_tokens = usableInputTokens(capabilities),
+            .compact_at_tokens = percentOf(window, std.math.clamp(percent, settings.min_percent, settings.max_percent)),
+            .usable_tokens = window,
         };
     }
 
@@ -125,19 +124,10 @@ pub const Size = struct {
         return self.estimate(@max(most -| fixed, most / 4)) -| kept_used;
     }
 
-    /// The request has reached the automatic compaction point: its
-    /// conversation, the part compaction can shrink, fills the set share of
-    /// the room the fixed part leaves, which is `compact_at_tokens`' share of
-    /// the usable input. Measuring the whole request against it would compact
-    /// at every turn once the instructions and tools fill most of the room.
-    /// Without a measured fixed part, the whole request counts.
     pub fn due(self: Size) bool {
         const at = self.compact_at_tokens orelse return false;
         const request = self.request_tokens orelse return false;
-        const usable = self.usable_tokens orelse return request >= at;
-        const fixed = self.fixed_tokens orelse return request >= at;
-        if (fixed >= usable) return request >= at;
-        return @as(u128, request -| fixed) * usable >= @as(u128, at) * (usable - fixed);
+        return request >= at;
     }
 
     /// Compaction must free room: without it the request cannot be sent.
@@ -147,25 +137,8 @@ pub const Size = struct {
     }
 };
 
-/// Request size, in tokens, at which automatic compaction starts: `percent`
-/// of the model's usable input.
-fn compactAtTokens(capabilities: model_capabilities.Capabilities, percent: u8) ?usize {
-    const usable = usableInputTokens(capabilities) orelse return null;
-    return percentOf(usable, @min(settings.max_percent, @max(settings.min_percent, percent)));
-}
-
 fn percentOf(tokens: usize, percent: usize) usize {
     return tokens / 100 * percent + tokens % 100 * percent / 100;
-}
-
-/// The model's input room: its context window less the room it keeps for
-/// output.
-fn usableInputTokens(capabilities: model_capabilities.Capabilities) ?usize {
-    const context_window = capabilities.context_window orelse return null;
-    const context_tokens: usize = @intCast(context_window);
-    // Reserve exactly what the request asks for; that limit is always below the window.
-    const output_tokens: usize = model_capabilities.requestOutputTokens(capabilities) orelse return context_tokens;
-    return context_tokens - output_tokens;
 }
 
 const textTokens = token_estimate.textTokens;
@@ -429,11 +402,17 @@ fn fromCut(
 const testing = std.testing;
 const selection: model_provider.ProviderSelection = .{ .provider = .gateway, .model = "fixture-model" };
 
-test "compactor input budget follows normal model capacity" {
-    try testing.expectEqual(@as(?usize, 296_816), usableInputTokens(.{ .context_window = 500_000, .max_output_tokens = 203_184 }));
-    try testing.expectEqual(@as(?usize, 500_000 - 62_500), usableInputTokens(.{ .context_window = 500_000, .max_output_tokens = 500_000 }));
-    try testing.expectEqual(@as(?usize, 1_000_000 - 65_536), usableInputTokens(.{ .context_window = 1_000_000, .max_output_tokens = 1_000_000 }));
-    try testing.expectEqual(@as(?usize, null), usableInputTokens(.{}));
+test "automatic compaction counts the full request against the original window" {
+    for ([_]?u32{ null, 8_192, 128_000, 272_000 }) |output| {
+        var size = Size.of(.{ .context_window = 272_000, .max_output_tokens = output }, settings.default_percent);
+        try testing.expectEqual(@as(?usize, 272_000), size.usable_tokens);
+        try testing.expectEqual(@as(?usize, 244_800), size.compact_at_tokens);
+        size.fixed_tokens = 6_000;
+        for ([_]usize{ 116_000, 244_799, 244_800, 244_801 }) |tokens| {
+            size.request_tokens = tokens;
+            try testing.expectEqual(tokens >= 244_800, size.due());
+        }
+    }
 }
 
 test "retained context budgets provider replay on completed exchanges" {
@@ -507,47 +486,20 @@ test "retained context keeps at most the requested number of turns" {
     try testing.expectEqual(@as(usize, 2), selectRecentContext(&history, 100_000, null, selection, 4).cut.turns);
 }
 
-test "automatic compaction starts at the configured share of usable input" {
+test "automatic compaction respects configured percentages and unknown windows" {
     const capabilities = model_capabilities.Capabilities{ .context_window = 1_000_000, .max_output_tokens = 128_000 };
-    try testing.expectEqual(@as(?usize, 697_600), compactAtTokens(capabilities, 80));
-    try testing.expectEqual(@as(?usize, 87_200), compactAtTokens(capabilities, 10));
-    try testing.expectEqual(@as(?usize, 697_600), compactAtTokens(capabilities, 100));
-    try testing.expectEqual(@as(?usize, 87_200), compactAtTokens(capabilities, 1));
-    try testing.expectEqual(@as(?usize, null), compactAtTokens(.{}, 80));
-}
-
-test "automatic compaction starts when the conversation fills the set share of the room the fixed part leaves" {
-    // 7,600 usable at 80%, 5,850 of it instructions and tools: the
-    // conversation may grow to 1,400 tokens, 80% of the 1,750 left, before
-    // compaction starts, though the request passes 80% of the whole room at
-    // a conversation of 230. Compacting sooner cannot free room it needs.
-    const crowded: Size = .{ .compact_at_tokens = 6_080, .usable_tokens = 7_600, .fixed_tokens = 5_850, .request_tokens = 6_186 };
-    try testing.expect(!crowded.due());
-    var full = crowded;
-    full.request_tokens = 5_850 + 1_400;
-    try testing.expect(full.due());
-    full.request_tokens = 5_850 + 1_399;
-    try testing.expect(!full.due());
-    // A request past the whole room is always due.
-    full.request_tokens = 7_601;
-    try testing.expect(full.due());
-    // On a large window the point moves only by the fixed part's share:
-    // 397,952 usable at 80%, 6,000 fixed, starts at 319,562, not 318,361.
-    const large: Size = .{ .compact_at_tokens = 318_361, .usable_tokens = 397_952, .fixed_tokens = 6_000, .request_tokens = 318_361 };
-    try testing.expect(!large.due());
-    var later = large;
-    later.request_tokens = 319_562;
-    try testing.expect(later.due());
-    later.request_tokens = 319_561;
-    try testing.expect(!later.due());
-    // Without a measured fixed part, or with one that fills the room, the
-    // whole request counts, as before.
-    const unmeasured: Size = .{ .compact_at_tokens = 6_080, .usable_tokens = 7_600, .request_tokens = 6_080 };
-    try testing.expect(unmeasured.due());
-    const overfull: Size = .{ .compact_at_tokens = 6_080, .usable_tokens = 7_600, .fixed_tokens = 7_600, .request_tokens = 6_080 };
-    try testing.expect(overfull.due());
-    const unknown: Size = .{ .compact_at_tokens = null, .usable_tokens = null, .request_tokens = 1_000_000 };
+    try testing.expectEqual(@as(?usize, 800_000), Size.of(capabilities, 80).compact_at_tokens);
+    try testing.expectEqual(@as(?usize, 100_000), Size.of(capabilities, 10).compact_at_tokens);
+    try testing.expectEqual(@as(?usize, 900_000), Size.of(capabilities, 100).compact_at_tokens);
+    try testing.expectEqual(@as(?usize, 100_000), Size.of(capabilities, 1).compact_at_tokens);
+    var unknown = Size.of(.{}, settings.default_percent);
+    unknown.request_tokens = 1_000_000;
     try testing.expect(!unknown.due());
+    var learned = Size.of(.{}, settings.default_percent);
+    learned.compact_at_tokens = 90_000;
+    try testing.expect(!learned.due());
+    learned.request_tokens = 90_000;
+    try testing.expect(learned.due());
 }
 
 test "the compacted text may use half the compaction point, less the fixed part and the kept turns" {
