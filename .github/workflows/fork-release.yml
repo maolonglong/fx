@@ -1,0 +1,202 @@
+name: Fork Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+-[1-9]*"
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        default: stable
+        options:
+          - stable
+          - dev
+      version:
+        description: Stable version without leading v (e.g. 0.0.21-1). Required for stable dispatch.
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: "0.17.1"
+  RELEASE_CDN_BASE: "https://fx.chensl.me"
+  RELEASE_REPO: "maolonglong/fx"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.resolve.outputs.channel }}
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      commit: ${{ steps.resolve.outputs.commit }}
+      build_number: ${{ steps.resolve.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release metadata
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+          build_number="${GITHUB_RUN_NUMBER}"
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            channel="stable"
+            tag="${GITHUB_REF_NAME}"
+            version="${tag#v}"
+          elif [[ "${{ inputs.channel }}" == "dev" ]]; then
+            channel="dev"
+            base_version="$(sed -n 's/^pub const version = "\([^"]*\)";$/\1/p' src/version.zig)"
+            version="${base_version}"
+            tag="dev"
+          else
+            channel="stable"
+            version="${{ inputs.version }}"
+            version="${version#v}"
+            if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[1-9][0-9]*)?$ ]]; then
+              echo "::error::Invalid or missing stable version: '${version}' (expected X.Y.Z-N)"
+              exit 1
+            fi
+            tag="v${version}"
+          fi
+
+          {
+            echo "channel=${channel}"
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "commit=${commit}"
+            echo "build_number=${build_number}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            target: x86_64-linux-musl
+            runner: ubuntu-latest
+          - name: linux-aarch64
+            target: aarch64-linux-musl
+            runner: ubuntu-latest
+          - name: macos-x86_64
+            target: x86_64-macos
+            runner: ubuntu-latest
+          - name: macos-aarch64
+            target: aarch64-macos
+            runner: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Run fork invariant tests on host
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          zig fmt --check src/ build.zig
+          zig build test-fx \
+            -Dtest-filter='fork invariant' \
+            -Dtest-filter='core.upgrade.update_target' \
+            --summary all
+
+      - name: Build fx (${{ matrix.name }})
+        run: |
+          zig build \
+            -Doptimize=ReleaseSafe \
+            -Dtarget=${{ matrix.target }} \
+            -Dupdate-channel=${{ needs.plan.outputs.channel }} \
+            -Dapp-version=${{ needs.plan.outputs.version }} \
+            -Drelease-cdn-base=${{ env.RELEASE_CDN_BASE }} \
+            -Drelease-repo=${{ env.RELEASE_REPO }}
+
+      - name: Package archive and checksum
+        run: |
+          set -euo pipefail
+          archive="fx-${{ matrix.name }}.tar.gz"
+          stage="$(mktemp -d)"
+          cp zig-out/bin/fx LICENSE THIRD_PARTY_NOTICES.md "$stage/"
+          chmod 755 "$stage/fx"
+          tar -czf "${RUNNER_TEMP}/${archive}" -C "$stage" fx LICENSE THIRD_PARTY_NOTICES.md
+          (cd "$RUNNER_TEMP" && sha256sum "${archive}" > "${archive}.sha256")
+          rm -rf "$stage"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/fx-${{ matrix.name }}.tar.gz
+            ${{ runner.temp }}/fx-${{ matrix.name }}.tar.gz.sha256
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for f in fx-*.tar.gz.sha256; do
+            sha256sum -c "$f"
+          done
+
+      - name: Write dev.json manifest
+        if: needs.plan.outputs.channel == 'dev'
+        working-directory: dist
+        run: |
+          jq -n \
+            --arg version "${{ needs.plan.outputs.version }}" \
+            --arg commit "${{ needs.plan.outputs.commit }}" \
+            --argjson build "${{ needs.plan.outputs.build_number }}" \
+            '{version: $version, commit: $commit, build: $build}' > dev.json
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          CHANNEL: ${{ needs.plan.outputs.channel }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANNEL" == "dev" ]]; then
+            gh release delete "$TAG" --yes 2>/dev/null || true
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            gh release create "$TAG" dist/fx-*.tar.gz dist/fx-*.tar.gz.sha256 dist/dev.json \
+              --target "$COMMIT" \
+              --prerelease \
+              --title "dev (${COMMIT:0:7})" \
+              --notes "Automated soft-fork dev build from \`${COMMIT}\`."
+          else
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              gh release upload "$TAG" dist/fx-*.tar.gz dist/fx-*.tar.gz.sha256 --clobber
+            else
+              gh release create "$TAG" dist/fx-*.tar.gz dist/fx-*.tar.gz.sha256 \
+                --target "$COMMIT" \
+                --title "fx ${VERSION}" \
+                --generate-notes
+            fi
+          fi

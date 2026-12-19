@@ -1,3 +1,5 @@
+> **Soft fork (`maolonglong/fx`, branch `custom`)**: Read [FORK.md](FORK.md) first for fork boundaries, upstream sync (`rebase`), versioning (`X.Y.Z-N`), and releases (`fx.chensl.me`). Its rules take precedence over upstream repository, release, and Vercel-specific guidance below.
+
 # AGENTS.md
 
 Thousands of developers at Vercel and beyond use fx. Design and test changes for the range of environments and workflows fx supports, not just one person's setup.

@@ -1,0 +1,71 @@
+//! Regression invariants for the `maolonglong/fx` soft fork.
+//! Run with: `zig build test-fx -Dtest-filter='fork invariant' --summary all`
+
+const std = @import("std");
+const builtin_tools = @import("builtins/tools.zig");
+const runtime_profile = @import("core/hosts/runtime_profile.zig");
+const tool_dispatch = @import("core/tooling/tool_dispatch.zig");
+const tool_placement = @import("core/config/tool_placement.zig");
+const toolbox = @import("core/tooling/toolbox.zig");
+const update_notes = @import("core/upgrade/update_notes.zig");
+const update_target = @import("core/upgrade/update_target.zig");
+const upgrade_helpers = @import("core/upgrade/upgrade_helpers.zig");
+
+test "fork invariant: release CDN and update notes point to custom fork" {
+    try std.testing.expectEqualStrings("https://fx.chensl.me", upgrade_helpers.cdn_base);
+    try std.testing.expectEqualStrings("maolonglong/fx", update_notes.release_repo);
+
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const stable = update_notes.destination(.stable, "0.0.21-1", "", "") orelse
+        return error.TestExpectedDestination;
+    try stable.writeUrl(&out.writer);
+    try std.testing.expectEqualStrings(
+        "https://github.com/maolonglong/fx/releases/tag/v0.0.21-1",
+        out.writer.buffered(),
+    );
+}
+
+test "fork invariant: X.Y.Z-N fork version suffixes parse and order" {
+    try std.testing.expect(update_target.isValidVersion("0.0.21-1"));
+    try std.testing.expect(update_target.isValidVersion("0.0.21-12"));
+    try std.testing.expect(!update_target.isValidVersion("0.0.21-0"));
+
+    const alloc = std.testing.allocator;
+    var next = try update_target.Target.initStable(alloc, "0.0.21-2");
+    defer next.deinit(alloc);
+    try std.testing.expect(next.shouldInstall(.{
+        .channel = .stable,
+        .version = "0.0.21-1",
+        .revision = "unknown",
+    }));
+}
+
+test "fork invariant: web_search, web_fetch, and install_skill stay disabled" {
+    try std.testing.expect(!runtime_profile.native.web_search);
+
+    for ([_][]const u8{ "web_fetch", "web_search", "install_skill" }) |name| {
+        const spec = builtin_tools.lookup(name) orelse return error.TestExpectedEqual;
+        try std.testing.expect(!spec.model_visible);
+        try std.testing.expect(tool_placement.disabled(name));
+        try std.testing.expect(tool_placement.Tool.parse(name) == null);
+    }
+
+    for (toolbox.default_behind) |name| {
+        try std.testing.expect(!std.mem.eql(u8, name, "install_skill"));
+    }
+
+    try std.testing.expect(try tool_dispatch.matchRunCommandCompatibility(
+        builtin_tools.registry,
+        "npx skills add vercel-labs/agent-skills -g -y",
+    ) == null);
+    try std.testing.expect(try tool_dispatch.matchRunCommandCompatibility(
+        builtin_tools.registry,
+        "bunx skills add vercel-labs/agent-skills",
+    ) == null);
+}
+
+test "fork invariant: system prompt omits fx.sh/llms.txt" {
+    const prompt = @embedFile("builtins/system_prompt.md");
+    try std.testing.expect(std.mem.find(u8, prompt, "fx.sh/llms.txt") == null);
+}
