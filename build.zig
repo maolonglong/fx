@@ -63,12 +63,16 @@ pub fn build(b: *std.Build) void {
     const build_number = readBuildNumber(b);
     const app_version = @import("src/version.zig").version;
     const update_channel = b.option(UpdateChannel, "update-channel", "Build update channel (stable or dev)") orelse .stable;
+    const release_cdn_base = b.option([]const u8, "release-cdn-base", "Base URL for release manifests and archives") orelse "https://fx.chensl.me";
+    const release_repo = b.option([]const u8, "release-repo", "GitHub owner/repo for release notes and dev compare links") orelse "maolonglong/fx";
 
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "git_commit", git_commit);
     build_options.addOption(u32, "build_number", build_number);
     build_options.addOption([]const u8, "app_version", app_version);
     build_options.addOption([]const u8, "update_channel", @tagName(update_channel));
+    build_options.addOption([]const u8, "release_cdn_base", release_cdn_base);
+    build_options.addOption([]const u8, "release_repo", release_repo);
     build_options.addOption(bool, "include_experiments", update_channel == .dev);
     build_options.addOption(WasmSurface, "wasm_surface", .none);
     // Whether this is a libfx artifact, which leaves out what only the fx
@@ -605,6 +609,8 @@ fn addWasmArtifact(
     wasm_options.addOption([]const u8, "git_commit", git_commit);
     wasm_options.addOption([]const u8, "app_version", app_version);
     wasm_options.addOption([]const u8, "update_channel", @tagName(update_channel));
+    wasm_options.addOption([]const u8, "release_cdn_base", "https://fx.chensl.me");
+    wasm_options.addOption([]const u8, "release_repo", "maolonglong/fx");
     wasm_options.addOption(WasmSurface, "wasm_surface", surface);
     wasm_options.addOption(bool, "libfx", true);
     // The core surface starts with `minimal_kernel`, which never reads
@@ -667,6 +673,8 @@ fn addNapiArtifact(
     napi_options.addOption([]const u8, "git_commit", git_commit);
     napi_options.addOption([]const u8, "app_version", app_version);
     napi_options.addOption([]const u8, "update_channel", @tagName(update_channel));
+    napi_options.addOption([]const u8, "release_cdn_base", "https://fx.chensl.me");
+    napi_options.addOption([]const u8, "release_repo", "maolonglong/fx");
     napi_options.addOption(NapiSurface, "napi_surface", surface);
     napi_options.addOption(bool, "libfx", true);
     // The addon starts with `minimal_kernel`, so startup never calls

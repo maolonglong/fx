@@ -17606,8 +17606,7 @@ describe("fx login Token Pass status", () => {
           .join("\n");
         expect(system).toContain(`<fx-turn-context>\nfx_version: ${expectedBuild().version}\nfx_channel: ${buildChannel}\nworkspace_root: `);
         expect(system).toContain("Check versions when they matter");
-        expect(system).toContain("For help using fx, consult https://fx.sh/llms.txt when needed.");
-        expect(system).not.toContain("fetch https://fx.sh/llms.txt first");
+        expect(system).not.toContain("https://fx.sh/llms.txt");
         expect(system).not.toContain("fx upgrade --channel dev");
         expect(system).not.toContain("patch, minor and major");
       } finally {

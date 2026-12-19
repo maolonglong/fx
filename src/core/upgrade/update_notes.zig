@@ -1,6 +1,9 @@
 const std = @import("std");
+const build_options = @import("build_options");
 const fmt_rt = @import("../shared/fmt_rt.zig");
 const update_target = @import("update_target.zig");
+
+pub const release_repo = build_options.release_repo;
 
 pub const Kind = enum {
     notes,
@@ -18,8 +21,8 @@ pub const Destination = struct {
         switch (self.channel) {
             .stable => try fmt_rt.print(
                 writer,
-                "https://fx.sh/changelog#v{s}",
-                .{update_target.normalizeVersion(self.version)},
+                "https://github.com/{s}/releases/tag/v{s}",
+                .{ release_repo, update_target.normalizeVersion(self.version) },
             ),
             .dev => {
                 const revision = self.revision orelse return error.InvalidRevision;
@@ -29,16 +32,16 @@ pub const Destination = struct {
                     if (!update_target.revisionsEqual(previous, revision)) {
                         try fmt_rt.print(
                             writer,
-                            "https://github.com/vercel-labs/fx/compare/{s}...{s}",
-                            .{ previous, revision },
+                            "https://github.com/{s}/compare/{s}...{s}",
+                            .{ release_repo, previous, revision },
                         );
                         return;
                     }
                 }
                 try fmt_rt.print(
                     writer,
-                    "https://github.com/vercel-labs/fx/commit/{s}",
-                    .{revision},
+                    "https://github.com/{s}/commit/{s}",
+                    .{ release_repo, revision },
                 );
             },
         }
@@ -92,7 +95,7 @@ test "stable destination uses normalized changelog anchor" {
     try std.testing.expectEqual(Kind.notes, value.kind);
     try value.writeUrl(&out.writer);
     try std.testing.expectEqualStrings(
-        "https://fx.sh/changelog#v0.0.8",
+        "https://github.com/" ++ release_repo ++ "/releases/tag/v0.0.8",
         out.writer.buffered(),
     );
 }
@@ -110,7 +113,7 @@ test "dev destination uses compare range when both revisions are valid" {
     try std.testing.expectEqual(Kind.changes, value.kind);
     try value.writeUrl(&out.writer);
     try std.testing.expectEqualStrings(
-        "https://github.com/vercel-labs/fx/compare/1111111111111111111111111111111111111111...abcdef0123456789abcdef0123456789abcdef01",
+        "https://github.com/" ++ release_repo ++ "/compare/1111111111111111111111111111111111111111...abcdef0123456789abcdef0123456789abcdef01",
         out.writer.buffered(),
     );
 }
@@ -127,7 +130,7 @@ test "dev destination falls back to the installed commit" {
     ) orelse return error.TestExpectedDestination;
     try value.writeUrl(&out.writer);
     try std.testing.expectEqualStrings(
-        "https://github.com/vercel-labs/fx/commit/abcdef0123456789abcdef0123456789abcdef01",
+        "https://github.com/" ++ release_repo ++ "/commit/abcdef0123456789abcdef0123456789abcdef01",
         out.writer.buffered(),
     );
 }
@@ -144,7 +147,7 @@ test "dev destination treats a short previous revision as the same commit" {
     ) orelse return error.TestExpectedDestination;
     try value.writeUrl(&out.writer);
     try std.testing.expectEqualStrings(
-        "https://github.com/vercel-labs/fx/commit/abcdef0123456789abcdef0123456789abcdef01",
+        "https://github.com/" ++ release_repo ++ "/commit/abcdef0123456789abcdef0123456789abcdef01",
         out.writer.buffered(),
     );
 }
@@ -165,12 +168,12 @@ test "destination links only the label, not its parentheses" {
     }{
         .{
             .value = stable,
-            .expected = "(\x1b]8;;https://fx.sh/changelog#v0.0.8\x1b\\" ++
+            .expected = "(\x1b]8;;https://github.com/" ++ release_repo ++ "/releases/tag/v0.0.8\x1b\\" ++
                 "\x1b[4mnotes\x1b[24m\x1b]8;;\x1b\\)",
         },
         .{
             .value = dev,
-            .expected = "(\x1b]8;;https://github.com/vercel-labs/fx/compare/1111111111111111111111111111111111111111...abcdef0123456789abcdef0123456789abcdef01\x1b\\" ++
+            .expected = "(\x1b]8;;https://github.com/" ++ release_repo ++ "/compare/1111111111111111111111111111111111111111...abcdef0123456789abcdef0123456789abcdef01\x1b\\" ++
                 "\x1b[4mchanges\x1b[24m\x1b]8;;\x1b\\)",
         },
     };

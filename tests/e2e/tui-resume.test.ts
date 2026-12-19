@@ -7793,7 +7793,7 @@ test("manual upgrade output links stable notes and dev changes", async () => {
     const stableExitCode = await stable.exited;
     expect(stableExitCode).toBe(0);
     expect(await new Response(stable.stdout).text()).toContain(
-      "notes: https://fx.sh/changelog#v9.9.9",
+      "notes: https://github.com/maolonglong/fx/releases/tag/v9.9.9",
     );
 
     copyFileSync(FX_BIN, installedFx);
@@ -7809,7 +7809,7 @@ test("manual upgrade output links stable notes and dev changes", async () => {
     const buildRevision = JSON.parse(currentRevision).build_revision;
     const devStdout = await new Response(dev.stdout).text();
     expect(devStdout).toContain(
-      `changes: https://github.com/vercel-labs/fx/compare/${buildRevision}...${revision}`,
+      `changes: https://github.com/maolonglong/fx/compare/${buildRevision}...${revision}`,
     );
     expect(devStdout.startsWith("Release channel set to dev in ~/.fx/settings.json.\n")).toBe(true);
     expect(JSON.parse(readFileSync(join(home, ".fx", "settings.json"), "utf8")).update_channel).toBe("dev");

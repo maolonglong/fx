@@ -7415,7 +7415,7 @@ test "core upgrade snapshot renders errors and statuses" {
     defer std.testing.allocator.free(upgraded_text);
     try std.testing.expectEqualStrings(
         "upgraded to v0.2.10\n" ++
-            "notes: https://fx.sh/changelog#v0.2.10\n",
+            "notes: https://github.com/" ++ update_notes.release_repo ++ "/releases/tag/v0.2.10\n",
         upgraded_text,
     );
 
@@ -7439,7 +7439,7 @@ test "core upgrade snapshot renders errors and statuses" {
     defer std.testing.allocator.free(prefixed_text);
     try std.testing.expectEqualStrings(
         "upgraded to v0.2.10\n" ++
-            "notes: https://fx.sh/changelog#v0.2.10\n",
+            "notes: https://github.com/" ++ update_notes.release_repo ++ "/releases/tag/v0.2.10\n",
         prefixed_text,
     );
 
@@ -7493,7 +7493,7 @@ test "core upgrade snapshot identifies dev revisions" {
     defer std.testing.allocator.free(text);
     try std.testing.expectEqualStrings(
         "upgraded to dev abcdef012345 (v0.3.66)\n" ++
-            "changes: https://github.com/vercel-labs/fx/compare/111111111111...abcdef0123456789abcdef0123456789abcdef01\n",
+            "changes: https://github.com/" ++ update_notes.release_repo ++ "/compare/111111111111...abcdef0123456789abcdef0123456789abcdef01\n",
         text,
     );
 

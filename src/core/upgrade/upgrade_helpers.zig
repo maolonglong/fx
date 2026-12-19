@@ -1,4 +1,5 @@
 const std = @import("std");
+const build_options = @import("build_options");
 const fmt_rt = @import("../shared/fmt_rt.zig");
 const builtin = @import("builtin");
 const io_mod = @import("../shared/io.zig");
@@ -84,7 +85,7 @@ const IdleWatch = struct {
     }
 };
 
-pub const cdn_base = "https://releases.fx.sh";
+pub const cdn_base = build_options.release_cdn_base;
 
 pub fn resolveCdnBase() []const u8 {
     if (io_mod.getenv("FX_TEST_UPGRADE_BASE_URL")) |url| {
@@ -809,7 +810,7 @@ test "E2E upgrade base accepts only explicit IPv4 loopback origins" {
 }
 
 test "production upgrade base uses the fx release domain" {
-    try std.testing.expectEqualStrings("https://releases.fx.sh", resolveCdnBase());
+    try std.testing.expectEqualStrings(cdn_base, resolveCdnBase());
 }
 
 test "extractChecksumHex parses sha256sum format" {
