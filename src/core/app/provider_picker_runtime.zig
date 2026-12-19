@@ -1618,8 +1618,23 @@ test "provider column requires matching authentication for a current annotation"
 
 test "google provider and method columns show approved labels and active state" {
     const alloc = std.testing.allocator;
+    const io_mod = @import("../shared/io.zig");
     var app = ColumnTestApp.init(alloc);
     defer app.deinit();
+
+    // Without a configured Google Desktop OAuth client, only Gemini API key shows.
+    const methods_unconfigured = methodColumnFor(&app, .google);
+    try std.testing.expectEqual(@as(usize, 1), methods_unconfigured.count);
+    try std.testing.expectEqualStrings("api-key", methods_unconfigured.labels[0]);
+    try std.testing.expectEqualStrings("Gemini API key", methods_unconfigured.annotations[0]);
+
+    var env: std.process.Environ.Map = .init(alloc);
+    defer env.deinit();
+    try env.put("FX_TEST_GOOGLE_TOKEN_URL", "http://127.0.0.1:1/token");
+    try env.put("FX_TEST_GOOGLE_CLIENT_ID", "test-google-client-id");
+    try env.put("FX_TEST_GOOGLE_CLIENT_SECRET", "test-google-client-secret");
+    io_mod.setEnvironMap(&env);
+    defer io_mod.resetEnvironForTest();
 
     const inactive = columnFor(&app, .provider, "goo");
     try std.testing.expectEqual(@as(usize, 1), inactive.count);
@@ -2504,6 +2519,15 @@ fn hasDetectedKeyForTest(app: *const ColumnTestApp) bool {
 
 test "a /provider column follows its text whatever edits and picker keys made it" {
     const alloc = std.testing.allocator;
+    const io_mod = @import("../shared/io.zig");
+    var env: std.process.Environ.Map = .init(alloc);
+    defer env.deinit();
+    try env.put("FX_TEST_GOOGLE_TOKEN_URL", "http://127.0.0.1:1/token");
+    try env.put("FX_TEST_GOOGLE_CLIENT_ID", "test-google-client-id");
+    try env.put("FX_TEST_GOOGLE_CLIENT_SECRET", "test-google-client-secret");
+    io_mod.setEnvironMap(&env);
+    defer io_mod.resetEnvironForTest();
+
     const rt = Runtime(ColumnTestApp);
     const pieces = [_][]const u8{ "/provider ", "/login ", "/prov", "vercel", "verc", "VERCEL", "google", "codex", "oauth", "oaut", "api-key", "plan", "new", " ", "  ", "x" };
     // Texts a walk starts from, as typed or pasted, so it reaches the later
