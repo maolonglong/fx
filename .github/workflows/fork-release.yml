@@ -1,0 +1,244 @@
+name: Fork Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+-[1-9]*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable fork version without leading v (e.g. 0.0.21-1)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release-stable
+  cancel-in-progress: false
+
+env:
+  ZIG_VERSION: "0.17.1"
+  RELEASE_CDN_BASE: "https://fx.chensl.me"
+  RELEASE_REPO: "maolonglong/fx"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      commit: ${{ steps.resolve.outputs.commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve and validate stable release metadata
+        id: resolve
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          commit="$(git rev-parse HEAD)"
+
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            tag="${GITHUB_REF_NAME}"
+            version="${tag#v}"
+          else
+            version="${INPUT_VERSION#v}"
+            tag="v${version}"
+          fi
+
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-([1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid fork version '${version}' (expected X.Y.Z-N with positive integer N)"
+            exit 1
+          fi
+          if (( ${#version} > 32 )); then
+            echo "::error::Version '${version}' exceeds 32-byte update_target limit"
+            exit 1
+          fi
+
+          base_part="${version%-*}"
+          suffix_part="${version##*-}"
+          if (( 10#$suffix_part > 4294967295 )); then
+            echo "::error::Fork suffix '${suffix_part}' overflows u32"
+            exit 1
+          fi
+
+          base_version="$(sed -n 's/^pub const version = "\([^"]*\)";$/\1/p' src/version.zig)"
+          if [[ -z "$base_version" || "$base_part" != "$base_version" ]]; then
+            echo "::error::Version base '${base_part}' does not match src/version.zig ('${base_version}')"
+            exit 1
+          fi
+
+          git fetch --quiet origin custom
+          if ! git merge-base --is-ancestor "$commit" origin/custom; then
+            echo "::error::Release commit ${commit} is not on origin/custom"
+            exit 1
+          fi
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::error::Stable release ${tag} already exists; bump -N instead of overwriting"
+            exit 1
+          fi
+
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "commit=${commit}"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x86_64
+            target: x86_64-linux-musl
+            runner: ubuntu-24.04
+            native_smoke: true
+            os: linux
+          - name: linux-aarch64
+            target: aarch64-linux-musl
+            runner: ubuntu-24.04-arm
+            native_smoke: true
+            os: linux
+          - name: macos-aarch64
+            target: aarch64-macos
+            runner: macos-15
+            native_smoke: true
+            os: macos
+          - name: macos-x86_64
+            target: x86_64-macos
+            runner: macos-15
+            native_smoke: false
+            os: macos
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Run fork invariant and schema contract tests
+        if: matrix.name == 'linux-x86_64' || matrix.name == 'macos-aarch64'
+        run: |
+          zig fmt --check src/ build.zig
+          zig build test-fx \
+            -Dtest-filter='fork invariant' \
+            -Dtest-filter='core.upgrade.update_target' \
+            -Dtest-filter='built-in model-facing tool contract stays byte exact' \
+            --summary all
+
+      - name: Build fx (${{ matrix.name }})
+        env:
+          APP_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          zig build \
+            -Doptimize=ReleaseSafe \
+            -Dtarget=${{ matrix.target }} \
+            -Dupdate-channel=stable \
+            -Dapp-version="${APP_VERSION}" \
+            -Drelease-cdn-base="${RELEASE_CDN_BASE}" \
+            -Drelease-repo="${RELEASE_REPO}"
+
+      - name: Ad-hoc sign macOS binary
+        if: matrix.os == 'macos'
+        run: |
+          set -euo pipefail
+          codesign --force --sign - --identifier "com.maolonglong.fx" zig-out/bin/fx
+          codesign --verify --strict --verbose=2 zig-out/bin/fx
+          xcrun lipo -archs zig-out/bin/fx
+
+      - name: Smoke-test native release binary
+        if: matrix.native_smoke
+        env:
+          APP_VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          actual="$(./zig-out/bin/fx --version | tr -d '[:space:]')"
+          if [[ "$actual" != "$APP_VERSION" ]]; then
+            echo "::error::Built binary reported version '${actual}', expected '${APP_VERSION}'"
+            exit 1
+          fi
+          ./zig-out/bin/fx help >/dev/null
+
+      - name: Verify cross-compiled binary architecture
+        if: matrix.os == 'macos' && !matrix.native_smoke
+        run: |
+          set -euo pipefail
+          test "$(xcrun lipo -archs zig-out/bin/fx)" = "x86_64"
+
+      - name: Package archive and checksum
+        run: |
+          set -euo pipefail
+          archive="fx-${{ matrix.name }}.tar.gz"
+          stage="$(mktemp -d)"
+          cp zig-out/bin/fx LICENSE THIRD_PARTY_NOTICES.md "$stage/"
+          chmod 755 "$stage/fx"
+          tar -czf "${RUNNER_TEMP}/${archive}" -C "$stage" fx LICENSE THIRD_PARTY_NOTICES.md
+          (
+            cd "$RUNNER_TEMP"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum "${archive}" > "${archive}.sha256"
+            else
+              shasum -a 256 "${archive}" > "${archive}.sha256"
+            fi
+          )
+          rm -rf "$stage"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: |
+            ${{ runner.temp }}/fx-${{ matrix.name }}.tar.gz
+            ${{ runner.temp }}/fx-${{ matrix.name }}.tar.gz.sha256
+          if-no-files-found: error
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Verify all 4 platform archives and checksums
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          for platform in linux-x86_64 linux-aarch64 macos-x86_64 macos-aarch64; do
+            test -f "fx-${platform}.tar.gz"
+            test -f "fx-${platform}.tar.gz.sha256"
+            sha256sum -c "fx-${platform}.tar.gz.sha256"
+          done
+
+      - name: Publish immutable GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          COMMIT: ${{ needs.plan.outputs.commit }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release ${TAG} already exists; refusing to overwrite"
+            exit 1
+          fi
+          gh release create "$TAG" dist/fx-*.tar.gz dist/fx-*.tar.gz.sha256 \
+            --target "$COMMIT" \
+            --title "fx ${VERSION}" \
+            --generate-notes

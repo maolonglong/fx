@@ -775,6 +775,7 @@ test {
     _ = @import("core/workspace/workspace_capture.zig");
     _ = @import("core/workspace/workspace_commands.zig");
     _ = @import("core/workspace/workspace_menu.zig");
+    _ = @import("fork_invariants_test.zig");
     _ = @import("gateway/anthropic_messages_protocol.zig");
     _ = @import("gateway/catalog_fetch_failure.zig");
     _ = @import("gateway/chat_completions.zig");
