@@ -819,7 +819,9 @@ test "a projection that sends toolbox leaves out the tools behind it" {
         .order = &order,
         .read_only_tool_names = test_read_only_names[0..],
     };
-    var projection = try buildModelToolProjectionForSet(alloc, set, .{});
+    var projection = try buildModelToolProjectionForSet(alloc, set, .{
+        .behind_toolbox = &.{"install_skill"},
+    });
     defer projection.deinit(alloc);
     try expectContainsName(projection.advertised_names, "toolbox");
     try expectNotContainsName(projection.advertised_names, "install_skill");
@@ -837,7 +839,10 @@ test "with toolbox denied, the tools behind it stay out too" {
     var rules = [_]types.PermissionRule{
         .{ .permission = @constCast("toolbox"), .pattern = @constCast("*"), .action = .deny },
     };
-    var projection = try buildModelToolProjectionForSet(alloc, set, .{ .permission_rules = .{ .rules = &rules } });
+    var projection = try buildModelToolProjectionForSet(alloc, set, .{
+        .permission_rules = .{ .rules = &rules },
+        .behind_toolbox = &.{"install_skill"},
+    });
     defer projection.deinit(alloc);
     try expectNotContainsName(projection.advertised_names, "toolbox");
     try expectNotContainsName(projection.advertised_names, "install_skill");

@@ -821,13 +821,13 @@ pub const all = [_]tool_dispatch.Tool{
     read_file,
     write_file,
     edit_file,
-    web_fetch,
-    web_search,
+    disabledTool(web_fetch),
+    disabledTool(web_search),
     shell,
     // A browser has no process to watch: its shell is a host bridge.
     // Native stable builds exclude the monitor tool, schema, and handlers.
     if (host_target.is_wasm or !experiment_build.included) nameOnlyNamed("monitor") else monitor,
-    install_skill,
+    disabledTool(install_skill),
     subagent,
     ask_user_question,
     vision,
@@ -857,6 +857,27 @@ fn nameOnlyNamed(name: []const u8) tool_dispatch.Tool {
         .description = "",
         .model_schema = .{ .name = name, .description = "" },
         .model_visible = false,
+        .decode = unavailableDecode,
+        .call = unavailableCall,
+        .reads_only_fn = unavailableReadsOnly,
+        .irreversible_fn = unavailableIrreversible,
+    };
+}
+
+// A fork-disabled built-in tool stays invisible and non-executable, but keeps
+// its presentation metadata so historical sessions still render and redact it.
+fn disabledTool(comptime tool: tool_dispatch.Tool) tool_dispatch.Tool {
+    return .{
+        .name = tool.name,
+        .description = "",
+        .model_schema = .{ .name = tool.name, .description = "" },
+        .model_visible = false,
+        .activity_kind = tool.activity_kind,
+        .action_label = tool.action_label,
+        .completed_action_label = tool.completed_action_label,
+        .label_arg_kind = tool.label_arg_kind,
+        .label_arg_default = tool.label_arg_default,
+        .presentation_fn = tool.presentation_fn,
         .decode = unavailableDecode,
         .call = unavailableCall,
         .reads_only_fn = unavailableReadsOnly,
@@ -1002,9 +1023,9 @@ test "built-in model-facing tool contract stays byte exact" {
     const actual_hex = std.fmt.bytesToHex(hasher.finalResult(), .lower);
     try std.testing.expectEqualStrings(
         if (builtin.target.os.tag.isDarwin())
-            "1d59373e8de994cd6bae4297ec2c4a8fa6174d4278f9a1d2640039f0ecf78429"
+            "e14cbb16610c26fd4fd6cc0f80fcfaa95ac8324eaae086eb30b4172a3e915940"
         else
-            "5539b39c918c35e7096e76526d610e87f5e07b760197977f495938e35d081f6b",
+            "2f16f0ceaedba6a5f1b359e1cacf9b556a119d658ff69c1e222c59f5cc10c665",
         &actual_hex,
     );
 }
@@ -1422,12 +1443,13 @@ test "built-in web_fetch owns product metadata and schema" {
 }
 
 test "built-in web_search is registered in default production tools" {
-    try std.testing.expect(lookup("web_search") != null);
+    try std.testing.expect(!lookup("web_search").?.model_visible);
+    try std.testing.expect(!lookup("web_fetch").?.model_visible);
+    try std.testing.expect(!lookup("install_skill").?.model_visible);
 }
 
 test "built-in web_search owns its Gateway provider advertisement" {
-    const registered = registry.lookup("web_search") orelse return error.TestExpectedEqual;
-    const write_advertisement = registered.write_provider_advertisement_fn orelse return error.TestExpectedEqual;
+    const write_advertisement = web_search.write_provider_advertisement_fn orelse return error.TestExpectedEqual;
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -1562,12 +1584,10 @@ test "subagent schema fields match the decoder's action fields" {
 }
 
 test "built-in install_skill registers run_command compatibility" {
-    const matched = (try tool_dispatch.matchRunCommandCompatibility(
+    try std.testing.expect(try tool_dispatch.matchRunCommandCompatibility(
         registry,
         "npx skills add vercel-labs/agent-skills --skill workflow -g -y",
-    )) orelse return error.TestExpectedEqual;
-
-    try std.testing.expectEqualStrings("install_skill", matched.tool.name);
+    ) == null);
     try std.testing.expect(try tool_dispatch.matchRunCommandCompatibility(registry, "zig build") == null);
 }
 
@@ -1828,13 +1848,13 @@ fn stackWebFetchInput(input: *web_fetch_impl.Input) tool_dispatch.ToolInput {
 }
 
 test "built-in registry uses executable web_fetch implementation" {
-    const spec = registry.lookup("web_fetch") orelse return error.TestExpectedEqual;
+    try std.testing.expect(!registry.lookup("web_fetch").?.model_visible);
     var input = web_fetch_impl.Input{
         .url = try std.testing.allocator.dupe(u8, "ftp://example.com"),
     };
     defer input.deinit(std.testing.allocator);
 
-    var result = try spec.call(.{ .allocator = std.testing.allocator }, stackWebFetchInput(&input));
+    var result = try web_fetch.call(.{ .allocator = std.testing.allocator }, stackWebFetchInput(&input));
     defer result.deinit(std.testing.allocator);
 
     const body = switch (result) {
@@ -1867,7 +1887,10 @@ test "built-in subagent registry order follows install_skill" {
     var install_skill_pos: ?usize = null;
     var subagent_pos: ?usize = null;
     for (all, 0..) |tool, index| {
-        if (std.mem.eql(u8, tool.name, "install_skill")) install_skill_pos = index;
+        if (std.mem.eql(u8, tool.name, "install_skill")) {
+            try std.testing.expect(!tool.model_visible);
+            install_skill_pos = index;
+        }
         if (std.mem.eql(u8, tool.name, "subagent")) subagent_pos = index;
     }
 
@@ -1903,7 +1926,8 @@ test "every built-in tool but toolbox, the tools it replaces, and vision can mov
     for (all) |tool| {
         const fixed = std.mem.eql(u8, tool.name, toolbox_core.tool_name) or
             toolbox_core.isReplaced(tool.name) or
-            std.mem.eql(u8, tool.name, vision.name);
+            std.mem.eql(u8, tool.name, vision.name) or
+            tool_placement.disabled(tool.name);
         try std.testing.expectEqual(!fixed, tool_placement.Tool.parse(tool.name) != null);
     }
     inline for (@typeInfo(tool_placement.Tool).@"enum".field_names) |name| {

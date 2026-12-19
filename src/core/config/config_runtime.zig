@@ -4347,21 +4347,22 @@ test "a profile with older tool_placement words loads them as the new words, wit
     defer home.deinit();
 
     const text = try std.testing.allocator.print(
-        "{{\"tool_placement\":{{\"web_search\":\"toolbox\",\"monitor\":\"always\"}},\"workspaces\":{{\"{s}\":{{\"tool_placement\":{{\"shell\":\"direct\"}}}}}}}}\n",
+        "{{\"tool_placement\":{{\"grep_files\":\"toolbox\",\"web_search\":\"toolbox\",\"monitor\":\"always\"}},\"workspaces\":{{\"{s}\":{{\"tool_placement\":{{\"shell\":\"direct\"}}}}}}}}\n",
         .{workspace_root},
     );
     defer std.testing.allocator.free(text);
     try writeFixtureFile(tmp.dir, "home/.fx/settings.json", text);
     var result = try loadMergedSettingsDetailedFromHome(std.testing.allocator, home_root, workspace_root);
     defer result.deinit(std.testing.allocator);
-    try std.testing.expectEqual(tool_placement.Placement.on_demand, result.settings.tool_placement.get(.web_search).?);
+    try std.testing.expectEqual(tool_placement.Placement.on_demand, result.settings.tool_placement.get(.grep_files).?);
+    try std.testing.expectEqual(@as(?tool_placement.Placement, null), result.settings.tool_placement.get(.web_search));
     try std.testing.expectEqual(tool_placement.Placement.always, result.settings.tool_placement.get(.shell).?);
     try std.testing.expectEqual(@as(usize, 1), result.diagnostics.len);
     const note = result.diagnostics[0];
     try std.testing.expectEqual(ConfigDiagnosticCause.older_tool_placement_words, note.cause);
     try std.testing.expect(!note.ignoresFile() and !note.reportAtStartup());
     try std.testing.expectEqualStrings(
-        "In ~/.fx/settings.json, tool_placement uses older words: web_search is toolbox, now called on_demand; " ++
+        "In ~/.fx/settings.json, tool_placement uses older words: grep_files is toolbox, now called on_demand; " ++
             "shell in this folder's entry is direct, now called always. They work the same, and keep working",
         note.note().?,
     );
@@ -4369,7 +4370,7 @@ test "a profile with older tool_placement words loads them as the new words, wit
     defer line.deinit();
     try writeDiagnosticLine(&line.writer, note);
     try std.testing.expectEqualStrings(
-        "~/.fx/settings.json: tool_placement uses older words: web_search is toolbox, now called on_demand; " ++
+        "~/.fx/settings.json: tool_placement uses older words: grep_files is toolbox, now called on_demand; " ++
             "shell in this folder's entry is direct, now called always. They work the same, and keep working",
         line.written(),
     );

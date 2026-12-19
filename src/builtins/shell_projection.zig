@@ -133,10 +133,27 @@ test "the default variant is the plain projection, and each runner variant adds 
 
 test "withWebSearchDisabled removes web_search from both mode and set projections" {
     const alloc = std.testing.allocator;
-    const tool_set = builtin_tools.advertisement_set;
+    const fixture_tools = [_]builtin_tools.ToolSpec{
+        builtin_tools.read_file,
+        builtin_tools.web_search,
+        builtin_tools.shell,
+    };
+    const fixture_order = [_][]const u8{ "read_file", "web_search", "shell" };
+    const fixture_read_only = [_][]const u8{ "read_file", "web_search" };
+    const tool_set = tool_set_contract.ToolSet{
+        .registry = .{ .tools = fixture_tools[0..] },
+        .order = fixture_order[0..],
+        .read_only_tool_names = fixture_read_only[0..],
+    };
 
     const enabled_opts = withWebSearchDisabled(.{ .permission_mode = .yolo }, false);
     try std.testing.expect(enabled_opts.web_search_available);
+
+    // Production advertisement set keeps web_search disabled even when enabled_opts allows it.
+    var prod_mode = try buildModelToolProjection(alloc, modes.registry, builtin_tools.advertisement_set, "auto", enabled_opts, .{});
+    defer prod_mode.deinit(alloc);
+    try std.testing.expect(!tool_projection.containsName(prod_mode.advertised_names, "web_search"));
+
     var enabled_mode = try buildModelToolProjection(alloc, modes.registry, tool_set, "auto", enabled_opts, .{});
     defer enabled_mode.deinit(alloc);
     try std.testing.expect(tool_projection.containsName(enabled_mode.advertised_names, "web_search"));

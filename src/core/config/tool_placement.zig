@@ -112,6 +112,12 @@ pub const Tool = enum {
 };
 
 pub fn disabled(name: []const u8) bool {
+    if (std.mem.eql(u8, name, "web_fetch") or
+        std.mem.eql(u8, name, "web_search") or
+        std.mem.eql(u8, name, "install_skill"))
+    {
+        return true;
+    }
     return !experiment_build.included and std.mem.eql(u8, name, "monitor");
 }
 
@@ -316,9 +322,8 @@ pub fn behindToolbox(settings: Overrides, command_line: []const Override) Behind
 
 test "the defaults offer monitor and install_skill on demand and the rest always" {
     const behind = behindToolbox(.{}, &.{});
-    try std.testing.expectEqual(@as(usize, 2), behind.len);
+    try std.testing.expectEqual(@as(usize, 1), behind.len);
     try std.testing.expectEqualStrings("monitor", behind.slice()[0]);
-    try std.testing.expectEqualStrings("install_skill", behind.slice()[1]);
     try std.testing.expectEqual(Placement.on_demand, placementOf(.{}, .monitor));
     var always: Overrides = .{};
     always.set(.monitor, .always);
@@ -345,12 +350,15 @@ test "settings move tools either way, and the command line wins over them" {
 }
 
 test "setting keys name each movable tool" {
-    try std.testing.expectEqual(Tool.web_search, toolOfKey("tool_placement.web_search").?);
+    try std.testing.expectEqual(Tool.shell, toolOfKey("tool_placement.shell").?);
+    try std.testing.expectEqual(@as(?Tool, null), toolOfKey("tool_placement.web_search"));
+    try std.testing.expectEqual(@as(?Tool, null), toolOfKey("tool_placement.web_fetch"));
+    try std.testing.expectEqual(@as(?Tool, null), toolOfKey("tool_placement.install_skill"));
     try std.testing.expectEqual(@as(?Tool, null), toolOfKey("tool_placement.vision"));
     try std.testing.expectEqual(@as(?Tool, null), toolOfKey("context_limits.web_search"));
     try std.testing.expectEqualStrings("tool_placement.glob_files", setting_keys[0]);
     try std.testing.expect(std.mem.startsWith(u8, movable_list, "glob_files, grep_files, "));
-    try std.testing.expectEqual(Placement.on_demand, placementOf(.{}, .install_skill));
+    try std.testing.expectEqual(Placement.on_demand, placementOf(.{}, .monitor));
     try std.testing.expectEqual(Placement.always, placementOf(.{}, .shell));
 }
 
@@ -366,21 +374,24 @@ test "a folder's entry wins over the profile for the tools it names" {
 }
 
 test "overrides and settings name a movable tool and a placement" {
-    try std.testing.expectEqual(Override{ .tool = .web_search, .placement = .on_demand }, try parseOverride(" web_search = On_Demand "));
-    try std.testing.expectEqual(Override{ .tool = .install_skill, .placement = .always }, try parseOverride("install_skill=always"));
-    try std.testing.expectError(error.InvalidToolPlacementOverride, parseOverride("web_search"));
+    try std.testing.expectEqual(Override{ .tool = .glob_files, .placement = .on_demand }, try parseOverride(" glob_files = On_Demand "));
+    try std.testing.expectEqual(Override{ .tool = .monitor, .placement = .always }, try parseOverride("monitor=always"));
+    try std.testing.expectError(error.InvalidToolPlacementOverride, parseOverride("glob_files"));
     try std.testing.expectError(error.InvalidToolPlacementOverride, parseOverride("=on_demand"));
     try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("toolbox=always"));
     try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("vision=on_demand"));
     try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("capability_search=on_demand"));
+    try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("web_search=on_demand"));
+    try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("web_fetch=on_demand"));
+    try std.testing.expectError(error.UnknownToolPlacementTool, parseOverride("install_skill=always"));
     try std.testing.expectError(error.InvalidToolPlacementValue, parseOverride("shell=hidden"));
     try std.testing.expectError(error.InvalidToolPlacementValue, parseOverride("shell=on-demand"));
 
-    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"web_fetch\":\"on_demand\",\"install_skill\":\"ALWAYS\"}", .{});
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"glob_files\":\"on_demand\",\"monitor\":\"ALWAYS\"}", .{});
     defer parsed.deinit();
     const overrides = try parseJsonObject(parsed.value);
-    try std.testing.expectEqual(Placement.on_demand, overrides.get(.web_fetch).?);
-    try std.testing.expectEqual(Placement.always, overrides.get(.install_skill).?);
+    try std.testing.expectEqual(Placement.on_demand, overrides.get(.glob_files).?);
+    try std.testing.expectEqual(Placement.always, overrides.get(.monitor).?);
     try std.testing.expectEqual(@as(?Placement, null), overrides.get(.shell));
 
     const wrong = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"shell\":true}", .{});
@@ -393,15 +404,15 @@ test "the older words toolbox and direct still read as on_demand and always, and
     try std.testing.expectEqual(Read{ .placement = .always, .older = true }, read("direct").?);
     try std.testing.expectEqual(Read{ .placement = .on_demand }, read("on_demand").?);
     try std.testing.expectEqual(@as(?Read, null), read("toolboxx"));
-    try std.testing.expectEqual(Override{ .tool = .web_search, .placement = .on_demand, .older = true }, try parseOverride(" web_search = Toolbox "));
-    try std.testing.expectEqual(Override{ .tool = .install_skill, .placement = .always, .older = true }, try parseOverride("install_skill=direct"));
+    try std.testing.expectEqual(Override{ .tool = .glob_files, .placement = .on_demand, .older = true }, try parseOverride(" glob_files = Toolbox "));
+    try std.testing.expectEqual(Override{ .tool = .monitor, .placement = .always, .older = true }, try parseOverride("monitor=direct"));
 
     // A settings file may keep the older words forever (RULES.md R3.5).
-    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"web_fetch\":\"toolbox\",\"install_skill\":\"DIRECT\"}", .{});
+    const parsed = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"glob_files\":\"toolbox\",\"monitor\":\"DIRECT\"}", .{});
     defer parsed.deinit();
     const overrides = try parseJsonObject(parsed.value);
-    try std.testing.expectEqual(Placement.on_demand, overrides.get(.web_fetch).?);
-    try std.testing.expectEqual(Placement.always, overrides.get(.install_skill).?);
+    try std.testing.expectEqual(Placement.on_demand, overrides.get(.glob_files).?);
+    try std.testing.expectEqual(Placement.always, overrides.get(.monitor).?);
 }
 
 test "one warning names each older word typed with its new word and the release that stops taking them" {
@@ -423,11 +434,11 @@ test "one warning names each older word typed with its new word and the release 
 }
 
 test "a settings file's entries with older words are named, at the top and in this folder's entry" {
-    const top = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"web_search\":\"toolbox\",\"shell\":\"always\",\"monitor\":\"Direct\"}", .{});
+    const top = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"glob_files\":\"toolbox\",\"shell\":\"always\",\"monitor\":\"Direct\"}", .{});
     defer top.deinit();
     const folder = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"shell\":\"direct\"}", .{});
     defer folder.deinit();
-    const refused = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"web_fetch\":\"toolbox\",\"shell\":\"hidden\"}", .{});
+    const refused = try std.json.parseFromSlice(std.json.Value, std.testing.allocator, "{\"grep_files\":\"toolbox\",\"shell\":\"hidden\"}", .{});
     defer refused.deinit();
     var entries: OlderEntries = .{};
     entries.collect(top.value, .top_level);
@@ -437,7 +448,7 @@ test "a settings file's entries with older words are named, at the top and in th
     defer out.deinit();
     try out.writer.print("{f}", .{&entries});
     try std.testing.expectEqualStrings(
-        "web_search is toolbox, now called on_demand; monitor is direct, now called always; shell in this folder's entry is direct, now called always",
+        "glob_files is toolbox, now called on_demand; monitor is direct, now called always; shell in this folder's entry is direct, now called always",
         out.written(),
     );
 }
@@ -497,6 +508,7 @@ fn fuzzParse(_: void, smith: *std.testing.Smith) anyerror!void {
     const overrides = parseJsonObject(parsed.value) catch return;
     var entries = parsed.value.object.iterator();
     while (entries.next()) |entry| {
+        if (disabled(entry.key_ptr.*)) continue;
         const tool = Tool.parse(entry.key_ptr.*) orelse return error.TestExpectedEqual;
         const placement = Placement.parse(entry.value_ptr.string) orelse return error.TestExpectedEqual;
         try std.testing.expectEqual(placement, overrides.get(tool));
